@@ -1,6 +1,8 @@
 # EPD Optimize rendering
 
-The API, web editor and isolated renderer use `epdoptimize` 1.4.1.
+The API, web editor and isolated renderer use `epdoptimize` 1.4.2.
+Automatic processing skips the Restore preset so sparse signage retains its accent colors.
+Saved configurations can still select Restore explicitly.
 
 ## Websites
 
@@ -65,6 +67,7 @@ are unchanged. Website text/graphics protection remains enabled by default.
 Deploy the isolated renderer together with the API and web update: the renderer
 parses metadata and applies website defaults before sending settings to the API.
 
-Upstream: [1.4.1 release](https://github.com/paperlesspaper/epdoptimize/releases/tag/v1.4.1),
+Upstream: [1.4.2 release](https://github.com/paperlesspaper/epdoptimize/releases/tag/v1.4.2),
+[1.4.1 release](https://github.com/paperlesspaper/epdoptimize/releases/tag/v1.4.1),
 [1.4.0 release](https://github.com/paperlesspaper/epdoptimize/releases/tag/v1.4.0)
-and [processing documentation](https://github.com/paperlesspaper/epdoptimize/blob/v1.4.1/README.md).
+and [processing documentation](https://github.com/paperlesspaper/epdoptimize/blob/v1.4.2/README.md).
