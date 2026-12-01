@@ -263,9 +263,84 @@ describe("googleCalendar.service", () => {
     expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
       timeMin: "2026-10-23T07:00:00.000Z",
       timeMax: "2026-10-30T07:00:00.000Z",
-      maxResults: 50,
     }));
     expect(result.events.map((event: { start: { dateTime: string } }) => event.start.dateTime)).toEqual(starts.slice(0, 7));
+  });
+
+  it.each([
+    ["agenda", "2024-02-29", "2025-03-01"],
+    ["agenda-modern", "2024-02-29", "2025-03-01"],
+    ["today-next", "2024-02-29", "2025-03-01"],
+    ["day", "2024-02-29", "2024-03-01"],
+    ["day-timeline", "2024-02-29", "2024-03-01"],
+    ["three-days", "2024-02-29", "2024-03-03"],
+    ["week", "2024-02-26", "2024-03-04"],
+    ["rolling-week", "2024-02-29", "2024-03-07"],
+    ["rolling-week-list", "2024-02-29", "2024-03-07"],
+    ["year", "2024-01-01", "2025-01-01"],
+  ])("queries the displayed dates for %s with either highlight setting", async (view, start, end) => {
+    vi.setSystemTime(new Date("2024-02-29T12:00:00Z"));
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    for (const highlightToday of [true, false]) {
+      await getCalendarEvents({ kind: "plugin", meta: {
+        selectedCalendars: { primary: true }, googleCalendar: { access_token: "access" },
+        pluginSettings: { timeZone: "UTC", view, dayRange: 366, highlightToday },
+      }});
+      expect(googleApisMock.eventsList).toHaveBeenLastCalledWith(expect.objectContaining({
+        timeMin: start + "T00:00:00.000Z", timeMax: end + "T00:00:00.000Z",
+      }));
+    }
+  });
+
+  it("loads every page across calendars before the renderer applies per-day limits", async () => {
+    const event = (id: string, day: number) => ({
+      id, start: { date: "2026-06-0" + day }, end: { date: "2026-06-0" + (day + 1) },
+    });
+    googleApisMock.calendarListList
+      .mockResolvedValueOnce({ data: { items: [{ id: "first" }], nextPageToken: "list-page-2" } })
+      .mockResolvedValueOnce({ data: { items: [{ id: "second" }] } });
+    googleApisMock.eventsList.mockImplementation(async ({ calendarId, pageToken }) => {
+      if (calendarId === "second") return { data: { items: [event("b", 8)] } };
+      if (!pageToken) return { data: { items: [], nextPageToken: "page-2" } };
+      return { data: { items: [event("a", 8), { id: "later", start: { date: "2026-06-12" } }] } };
+    });
+    const data = await getCalendarEvents({ kind: "plugin", meta: {
+      selectedCalendars: { first: true, second: true }, googleCalendar: { access_token: "access" },
+      pluginSettings: { view: "rolling-week-list", maxEvents: 1 },
+    }});
+    expect(data.calendars).toHaveLength(2);
+    expect(data.events.map((item: { id: string }) => item.id)).toEqual(["a", "b", "later"]);
+    expect(googleApisMock.eventsList).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps all-day dates in distant source timezones and excludes out-of-range events", async () => {
+    vi.setSystemTime(new Date("2026-12-01T22:00:00Z"));
+    googleApisMock.calendarListList.mockResolvedValue({ data: { items: [{ id: "primary", timeZone: "Pacific/Kiritimati" }] } });
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [
+      { id: "local-day", start: { date: "2026-12-01" }, end: { date: "2026-12-02" } },
+      { id: "too-early", start: { dateTime: "2026-12-01T03:00:00Z" }, end: { dateTime: "2026-12-01T04:00:00Z" } },
+      { id: "next-date", start: { date: "2026-12-02" }, end: { date: "2026-12-03" } },
+    ] } });
+    const data = await getCalendarEvents({ kind: "plugin", meta: {
+      selectedCalendars: { primary: true }, googleCalendar: { access_token: "access" },
+      pluginSettings: { view: "day", timeZone: "Pacific/Pago_Pago" },
+    }});
+    expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
+      timeMin: "2026-11-30T10:00:00.000Z", timeMax: "2026-12-02T11:00:00.000Z",
+    }));
+    expect(data.events.map((item: { id: string }) => item.id)).toEqual(["local-day"]);
+  });
+
+  it("reports a failed calendar page without treating a partial result as complete", async () => {
+    googleApisMock.eventsList.mockImplementation(async ({ pageToken }) => {
+      if (pageToken) throw new Error("Temporary calendar failure");
+      return { data: { items: [{ id: "partial" }], nextPageToken: "page-2" } };
+    });
+    const paper = { kind: "plugin", meta: {
+      selectedCalendars: { primary: true }, googleCalendar: { access_token: "access" },
+    }};
+    await expect(getCalendarEvents(paper)).resolves.toMatchObject({ events: [], error: "calendar-fetch-failed" });
+    await expect(getCalendarEvents(paper, { failOnError: true })).rejects.toThrow("could not be loaded");
   });
 
   it.each([

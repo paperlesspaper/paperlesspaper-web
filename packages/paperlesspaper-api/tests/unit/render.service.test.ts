@@ -70,14 +70,22 @@ describe("render.service INIT payload", () => {
     expect(getRenderInitPayload({ data: payload, paper })).toBe(payload);
   });
 
-  it("keeps the legacy paper document INIT payload for non-plugin papers", () => {
-    const payload = { calendarData: [] };
-    const paper = {
-      kind: "google-calendar",
-      meta: { dayRange: 7 },
-    };
+  it("initializes the legacy Google Calendar page with the freshly fetched events", () => {
+    const events = [{ summary: "Saved event" }];
+    const paper = { kind: "google-calendar", meta: { googleCalendar: { refresh_token: "host-only" }, code: "host-only" } };
+    expect(getRenderInitPayload({ data: events, paper })).toEqual({
+      kind: "google-calendar", meta: { calendarData: { events } },
+    });
+  });
 
-    expect(getRenderInitPayload({ data: payload, paper })).toBe(paper);
+  it("does not fall back to host metadata when a plugin has no render payload", () => {
+    const paper = { kind: "plugin", meta: { googleCalendar: { access_token: "host-only" } } };
+    expect(getRenderInitPayload({ paper })).toBeUndefined();
+  });
+
+  it("keeps the INIT shape of other legacy pages", () => {
+    const paper = { kind: "weather", meta: { location: "Berlin" } };
+    expect(getRenderInitPayload({ paper })).toBe(paper);
   });
 });
 

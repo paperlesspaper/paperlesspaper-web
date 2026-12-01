@@ -326,10 +326,10 @@ export default function GoogleCalendarDesign({
   const normalizedDayRange = useMemo(() => {
     const parsed = Number(dayRange);
     if (Number.isFinite(parsed)) {
-      return Math.max(1, Math.min(100, Math.round(parsed)));
+      return Math.max(1, Math.min(kind === "plugin" ? 366 : 100, Math.round(parsed)));
     }
     return DEFAULT_DAY_RANGE;
-  }, [dayRange]);
+  }, [dayRange, kind]);
 
   const normalizedMaxEvents = useMemo(() => {
     const parsed = Number(maxEvents);
@@ -475,7 +475,7 @@ export default function GoogleCalendarDesign({
           }
           const { calendarData, calendarAuth } = data || {};
 
-          if (calendarData) {
+          if (calendarData && !calendarData.error) {
             form.setValue("meta.calendarData", calendarData, updateOptions);
             form.setValue(
               "meta.calendarData.events",
@@ -501,7 +501,7 @@ export default function GoogleCalendarDesign({
             "meta.calendarState",
             {
               loading: false,
-              error: calendarAuth?.error || null,
+              error: calendarAuth?.error || calendarData?.error || null,
               isExistingPaper,
             },
             updateOptions,

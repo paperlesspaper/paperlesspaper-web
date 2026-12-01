@@ -55,6 +55,54 @@ const getCalendarSetting = (paper: any, key: string): unknown => {
   return meta?.[key] ?? meta?.pluginSettings?.[key];
 };
 
+function getCalendarQueryRange(paper: any) {
+  const isPlugin = paper.kind === 'plugin';
+  const timezone = isPlugin
+    ? getCalendarSetting(paper, 'timeZone') ?? paper.meta?.pluginManifest?.timezone
+    : paper.meta?.timezone;
+  const start = (typeof timezone === 'string' && moment.tz.zone(timezone)
+    ? moment.tz(timezone)
+    : moment()).startOf('day');
+  const configuredDays = Number(getCalendarSetting(paper, 'dayRange'));
+  const maxDays = isPlugin ? 366 : MAX_DAY_RANGE;
+  let days = Number.isFinite(configuredDays)
+    ? Math.max(1, Math.min(maxDays, Math.round(configuredDays)))
+    : DEFAULT_DAY_RANGE;
+
+  if (isPlugin) {
+    // Match the visible local dates in the OpenIntegration calendar renderer.
+    switch (String(getCalendarSetting(paper, 'view') ?? '').trim().toLowerCase()) {
+      case 'day':
+      case 'day-timeline':
+        days = 1;
+        break;
+      case 'three-days':
+      case '3-days':
+      case '3days':
+      case 'three':
+      case 'three-day':
+        days = 3;
+        break;
+      case 'week':
+        start.startOf('isoWeek');
+        days = 7;
+        break;
+      case 'rolling-week':
+      case 'rolling-week-list':
+        days = 7;
+        break;
+      case 'year':
+        start.startOf('year');
+        days = start.isLeapYear() ? 366 : 365;
+        break;
+    }
+  } else if (['true', '1', 'yes', 'on'].includes(String(getCalendarSetting(paper, 'highlightToday')).trim().toLowerCase())) {
+    days = 1;
+  }
+
+  return { start, end: start.clone().add(days, 'days') };
+}
+
 const toExpiryDate = (expiresIn?: number, explicitExpiry?: number): number | undefined => {
   if (explicitExpiry) {
     return explicitExpiry;
@@ -270,8 +318,9 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
       metaPatch.refresh_token = tokens.refresh_token;
     }
 
-    if (tokens.expiry_date || tokens.expires_in) {
-      metaPatch.expiry_date = toExpiryDate(tokens.expires_in, tokens.expiry_date);
+    const expiresIn = "expires_in" in tokens && typeof tokens.expires_in === "number" ? tokens.expires_in : undefined;
+    if (tokens.expiry_date || expiresIn) {
+      metaPatch.expiry_date = toExpiryDate(expiresIn, tokens.expiry_date ?? undefined);
     }
 
     if (Object.keys(metaPatch).length > 0) {
@@ -284,11 +333,15 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
     auth: oAuth2Client,
   });
 
-  let calendarsData: calendar_v3.Schema$CalendarListListResponse | null = null;
+  const calendars: calendar_v3.Schema$CalendarListEntry[] = [];
 
   try {
-    const calendarsResponse = await calendar.calendarList.list();
-    calendarsData = calendarsResponse.data;
+    let pageToken: string | undefined;
+    do {
+      const { data }: { data: calendar_v3.Schema$CalendarList } = await calendar.calendarList.list({ pageToken });
+      calendars.push(...(data.items || []));
+      pageToken = data.nextPageToken || undefined;
+    } while (pageToken);
   } catch (error) {
     if (isInsufficientPermissionError(error)) {
       console.error('Google Calendar insufficient permission when listing calendars.', error);
@@ -310,72 +363,65 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
     throw error;
   }
 
-  const configuredDayRange = Number(getCalendarSetting(paper, 'dayRange'));
-  const safeDayRange = Number.isFinite(configuredDayRange) ? Math.round(configuredDayRange) : DEFAULT_DAY_RANGE;
-  const highlightToday = ['true', '1', 'yes', 'on'].includes(
-    String(getCalendarSetting(paper, 'highlightToday')).toLowerCase().trim(),
-  );
-  let clampedDayRange = Math.max(1, Math.min(MAX_DAY_RANGE, safeDayRange));
-  const view = getCalendarSetting(paper, 'view');
-  if (paper.kind === 'plugin' && (view === 'rolling-week' || view === 'rolling-week-list')) {
-    // These views always display seven days, regardless of the agenda settings.
-    clampedDayRange = 7;
-  } else if (highlightToday) {
-    clampedDayRange = 1;
-  }
-  const configuredTimezone = paper.kind === 'plugin'
-    ? getCalendarSetting(paper, 'timeZone') ?? paper.meta?.pluginManifest?.timezone
-    : paper.meta?.timezone;
-  const startDate = (typeof configuredTimezone === 'string' && moment.tz.zone(configuredTimezone)
-    ? moment.tz(configuredTimezone)
-    : moment()).startOf('day');
+  const { start, end } = getCalendarQueryRange(paper);
+  const isPlugin = paper.kind === 'plugin';
   const configuredMaxEvents = Number(getCalendarSetting(paper, 'maxEvents'));
   const safeMaxEvents = Number.isFinite(configuredMaxEvents) ? Math.round(configuredMaxEvents) : DEFAULT_MAX_EVENTS;
   const clampedMaxEvents = Math.max(1, Math.min(MAX_EVENTS_LIMIT, safeMaxEvents));
-  // Google uses an exclusive end; adding calendar days preserves DST boundaries.
-  const endDate = startDate.clone().add(clampedDayRange, 'days');
-  const startOfDay = startDate.toISOString();
-  const endOfDay = endDate.toISOString();
 
   const selectedCalendars = paper.meta?.selectedCalendars || {};
 
   const eventPromises = Object.entries(selectedCalendars)
-    .filter(([key, value]) => value)
+    .filter(([, selected]) => selected)
     .map(async ([key]) => {
       const calendarId = key.replaceAll('_%_', '.');
 
-      try {
-        const eventsResult = await calendar.events.list({
-          calendarId,
-          timeMin: startOfDay,
-          timeMax: endOfDay,
-          maxResults: clampedMaxEvents,
-          singleEvents: true,
-          orderBy: 'startTime',
-        });
+      // Google matches all-day dates in the source calendar's timezone. Include
+      // both sets of midnights, then discard any events outside the display range.
+      const sourceZone = isPlugin && calendars.find(entry => entry.id === calendarId)?.timeZone;
+      const startKey = start.format('YYYY-MM-DD');
+      const endKey = end.format('YYYY-MM-DD');
+      const useSourceZone = typeof sourceZone === 'string' && moment.tz.zone(sourceZone);
+      const timeMin = useSourceZone ? moment.min(start, moment.tz(startKey, sourceZone)) : start;
+      const timeMax = useSourceZone ? moment.max(end, moment.tz(endKey, sourceZone)) : end;
 
-        return eventsResult.data.items || [];
-      } catch (error) {
-        console.error(`Error fetching events for calendar ${calendarId}:`, error);
+      try {
+        const items: calendar_v3.Schema$Event[] = [];
+        let pageToken: string | undefined;
+        do {
+          const { data }: { data: calendar_v3.Schema$Events } = await calendar.events.list({
+            calendarId, timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), pageToken,
+            maxResults: isPlugin ? 250 : clampedMaxEvents,
+            singleEvents: true,
+            orderBy: 'startTime',
+          });
+          items.push(...(data.items || []));
+          pageToken = data.nextPageToken || undefined;
+        } while (pageToken && (isPlugin || items.length < clampedMaxEvents));
+        if (!useSourceZone) return items;
+        return items.filter(event => {
+          if (event.start?.date && event.end?.date) return event.start.date < endKey && event.end.date > startKey;
+          const startsAt = safeDateFromValue(event.start?.dateTime || undefined);
+          const endsAt = safeDateFromValue(event.end?.dateTime || undefined);
+          return startsAt && startsAt.getTime() < end.valueOf() && (endsAt ?? startsAt).getTime() > start.valueOf();
+        });
+      } catch {
         if (failOnError) throw new Error("Google Calendar events could not be loaded");
-        return [];
+        return null;
       }
     });
 
   const eventsArray = await Promise.all(eventPromises);
 
-  let events = eventsArray
-    .flat()
+  if (isPlugin && eventsArray.includes(null)) {
+    return { calendars, events: [], error: 'calendar-fetch-failed' };
+  }
+
+  const events = eventsArray
+    .flatMap(items => items || [])
     .sort((a, b) => getEventStartTime(a) - getEventStartTime(b));
-  events = events.slice(0, clampedMaxEvents);
-
-  // console.log('Fetched events:', events?.length);
-  // console.log('Fetched calendars:', calendarsData?.items?.length);
-
-  return {
-    calendars: calendarsData?.items || [],
-    events: events,
-  };
+  // Plugin views apply their own display limits per day, column or side panel.
+  return { calendars, events: isPlugin ? events : events.slice(0, clampedMaxEvents) };
 }
 
 export async function updateGoogleCalendarEvents(body: any): Promise<any> {

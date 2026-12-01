@@ -28,6 +28,7 @@ export const calendarPreviewResponseSchema = z.object({
   calendarAuth: z.record(z.any()).optional(),
   calendarData: z
     .object({
+      error: z.string().optional(),
       calendars: z.array(z.any()),
       events: z.array(z.any()),
     })

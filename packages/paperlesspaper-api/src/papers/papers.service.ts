@@ -541,7 +541,7 @@ const uploadSingleImageFromWebsite = async ({
       (paper.kind === "layout" ? {} : paper.meta?.pluginSettings) || {},
     );
     const calendarData = googleCalendar.paperRequiresGoogleCalendar(paper)
-      ? await googleCalendar.getCalendarEvents(paper)
+      ? await googleCalendar.getCalendarEvents(paper, { failOnError: true })
       : undefined;
     pipelineTimings.integrationPreparationMs =
       Date.now() - integrationPreparationStartedAt;
@@ -591,7 +591,7 @@ const uploadSingleImageFromWebsite = async ({
         orientation: paper.meta?.orientation,
         scroll: paper.kind === "layout" ? undefined : paper.meta?.scroll,
         css: paper.kind === "layout" ? undefined : paper.meta?.css,
-        paper: paper,
+        paper: { kind: paper.kind },
         data: payload,
         kind: device?.kind,
         timezone: paper.meta?.pluginManifest?.timezone,
@@ -748,8 +748,8 @@ const uploadSingleImageFromWebsite = async ({
       orientation: paper.meta?.orientation,
       scroll: paper.meta?.scroll,
       css: paper.meta?.css,
-      data: data,
-      paper: paper,
+      data,
+      paper: paper.kind === "google-calendar" ? { kind: paper.kind, meta: selectedMeta } : paper,
       kind: device?.kind,
       timezone: paper.meta?.timezone,
     });

@@ -25,10 +25,14 @@ export const getRenderInitPayload = ({
   data,
   paper,
 }: Pick<GenerateImageOptions, "data" | "paper">) => {
-  if (["plugin", "layout"].includes(paper?.kind) && data) {
+  if (["plugin", "layout"].includes(paper?.kind)) {
     return data;
   }
 
+  if (paper?.kind === "google-calendar") {
+    // The legacy page reads settings from its URL and events from INIT or GOOGLECALENDAR.
+    return { kind: paper.kind, meta: { calendarData: { events: data } } };
+  }
   return paper;
 };
 
