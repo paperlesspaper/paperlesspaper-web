@@ -78,9 +78,9 @@ describe("render.service INIT payload", () => {
     });
   });
 
-  it("does not fall back to host metadata when a plugin has no render payload", () => {
+  it("sends an empty INIT without host metadata when a plugin has no render payload", () => {
     const paper = { kind: "plugin", meta: { googleCalendar: { access_token: "host-only" } } };
-    expect(getRenderInitPayload({ paper })).toBeUndefined();
+    expect(getRenderInitPayload({ paper })).toEqual({});
   });
 
   it("keeps the INIT shape of other legacy pages", () => {

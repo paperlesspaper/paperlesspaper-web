@@ -26,7 +26,8 @@ export const getRenderInitPayload = ({
   paper,
 }: Pick<GenerateImageOptions, "data" | "paper">) => {
   if (["plugin", "layout"].includes(paper?.kind)) {
-    return data;
+    // Plugins also use INIT as their signal to start rendering without data.
+    return data ?? {};
   }
 
   if (paper?.kind === "google-calendar") {
