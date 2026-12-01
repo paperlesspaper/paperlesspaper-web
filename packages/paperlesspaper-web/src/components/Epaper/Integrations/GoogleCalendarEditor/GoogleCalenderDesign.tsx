@@ -286,6 +286,8 @@ export default function GoogleCalendarDesign({
   const highlightTodayPath = `${settingsBasePath}.highlightToday`;
   const highlightScalePath = `${settingsBasePath}.highlightScale`;
   const maxEventsPath = `${settingsBasePath}.maxEvents`;
+  const view = form.watch("meta.pluginSettings.view");
+  const timeZone = form.watch("meta.pluginSettings.timeZone");
   const availableCalendars = useWatch({
     control: form.control,
     name: "meta.calendarData.calendars",
@@ -456,6 +458,8 @@ export default function GoogleCalendarDesign({
         id: paperId,
         body: {
           selectedCalendars: selectionPayload,
+          view,
+          timeZone,
           dayRange: normalizedDayRange,
           maxEvents: normalizedMaxEvents,
           code,
@@ -533,6 +537,8 @@ export default function GoogleCalendarDesign({
     isGoogleCalendarEnabled,
     normalizedDayRange,
     normalizedMaxEvents,
+    view,
+    timeZone,
     paperId,
     selectedCalendarsKey,
     silentUpdateOptions,

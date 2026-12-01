@@ -50,7 +50,9 @@ export const paperRequiresGoogleCalendar = (paper: any): boolean => {
 };
 
 const getCalendarSetting = (paper: any, key: string): unknown => {
-  return paper?.meta?.[key] ?? paper?.meta?.pluginSettings?.[key];
+  const meta = paper?.meta;
+  if (paper?.kind === 'plugin') return meta?.pluginSettings?.[key] ?? meta?.[key];
+  return meta?.[key] ?? meta?.pluginSettings?.[key];
 };
 
 const toExpiryDate = (expiresIn?: number, explicitExpiry?: number): number | undefined => {
@@ -313,9 +315,16 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
   const highlightToday = ['true', '1', 'yes', 'on'].includes(
     String(getCalendarSetting(paper, 'highlightToday')).toLowerCase().trim(),
   );
-  const clampedDayRange = highlightToday ? 1 : Math.max(1, Math.min(MAX_DAY_RANGE, safeDayRange));
+  let clampedDayRange = Math.max(1, Math.min(MAX_DAY_RANGE, safeDayRange));
+  const view = getCalendarSetting(paper, 'view');
+  if (paper.kind === 'plugin' && (view === 'rolling-week' || view === 'rolling-week-list')) {
+    // These views always display seven days, regardless of the agenda settings.
+    clampedDayRange = 7;
+  } else if (highlightToday) {
+    clampedDayRange = 1;
+  }
   const configuredTimezone = paper.kind === 'plugin'
-    ? paper.meta?.pluginManifest?.timezone
+    ? getCalendarSetting(paper, 'timeZone') ?? paper.meta?.pluginManifest?.timezone
     : paper.meta?.timezone;
   const startDate = (typeof configuredTimezone === 'string' && moment.tz.zone(configuredTimezone)
     ? moment.tz(configuredTimezone)

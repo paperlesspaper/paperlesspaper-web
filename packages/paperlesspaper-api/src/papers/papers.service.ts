@@ -21,6 +21,7 @@ import type { PuppeteerRenderDiagnostics } from "../render/render.service";
 import type { EpdOptimizeMetaSettings } from "../render/epdOptimizeMeta";
 import { applications, applicationsByKind } from "@paperlesspaper/helpers";
 import googleCalendar from "./googleCalendar.service";
+import { pluginRenderMeta } from "./pluginRenderMeta.js";
 import qs from "qs";
 import fs from "fs";
 import path from "path";
@@ -425,7 +426,7 @@ const resolveLayout = async (paper: any) =>
           ),
           payload: {
             settings: meta.pluginSettings || {},
-            meta: { language: meta.language, pluginSettings: meta.pluginSettings || {} },
+            meta: pluginRenderMeta(meta),
             nativeSettings: {
               color: meta.color,
               orientation: meta.orientation,
@@ -553,7 +554,7 @@ const uploadSingleImageFromWebsite = async ({
       ...(paper.kind === "layout" ? await resolveLayout(paper) : {}),
       integrationContent,
       calendarData,
-      meta: { language: paper.meta?.language },
+      meta: pluginRenderMeta(paper.meta),
       settings: paper.meta?.pluginSettings || {},
       nativeSettings: {
         color:

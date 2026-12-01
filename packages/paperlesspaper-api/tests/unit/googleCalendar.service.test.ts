@@ -241,6 +241,50 @@ describe("googleCalendar.service", () => {
     expect(googleApisMock.eventsList).toHaveBeenCalledOnce();
   });
 
+  it.each(["rolling-week-list", "rolling-week"])("loads all seven local days for %s", async (view) => {
+    vi.setSystemTime(new Date("2026-10-24T05:30:00Z")); // Still Oct 23 in Los Angeles.
+    const starts = [24, 24, 26, 27, 28, 28, 29, 30].map(day =>
+      new Date(Date.UTC(2026, 9, day, 18)).toISOString()
+    );
+    googleApisMock.eventsList.mockImplementation(async ({ timeMin, timeMax, maxResults }) => ({
+      data: { items: starts.filter(start => start >= timeMin && start < timeMax)
+        .slice(0, maxResults).map(dateTime => ({ start: { dateTime } })) },
+    }));
+    const result = await getCalendarEvents({
+      kind: "plugin",
+      meta: {
+        googleCalendar: { access_token: "access-token" },
+        selectedCalendars: { primary: true },
+        pluginManifest: { timezone: "Europe/Berlin" },
+        dayRange: 3, maxEvents: 2,
+        pluginSettings: { view, timeZone: "America/Los_Angeles", dayRange: 3, highlightToday: true, maxEvents: 50 },
+      },
+    });
+    expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
+      timeMin: "2026-10-23T07:00:00.000Z",
+      timeMax: "2026-10-30T07:00:00.000Z",
+      maxResults: 50,
+    }));
+    expect(result.events.map((event: { start: { dateTime: string } }) => event.start.dateTime)).toEqual(starts.slice(0, 7));
+  });
+
+  it.each([
+    ["plugin", 7], ["google-calendar", 3],
+  ])("uses the current agenda settings for %s", async (kind, days) => {
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    await getCalendarEvents({
+      kind, meta: {
+        googleCalendar: { access_token: "access-token" }, selectedCalendars: { primary: true },
+        timezone: "UTC", pluginManifest: { timezone: "UTC" },
+        dayRange: 3, pluginSettings: { view: "agenda", dayRange: 7 },
+      },
+    });
+    expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
+      timeMin: "2026-06-08T00:00:00.000Z",
+      timeMax: new Date(Date.UTC(2026, 5, 8 + Number(days))).toISOString(),
+    }));
+  });
+
   it.each([
     ["2026-03-29T00:30:00Z", "2026-03-28T23:00:00.000Z", "2026-03-29T22:00:00.000Z"],
     ["2026-10-25T00:30:00Z", "2026-10-24T22:00:00.000Z", "2026-10-25T23:00:00.000Z"],
