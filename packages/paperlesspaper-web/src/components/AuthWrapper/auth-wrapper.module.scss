@@ -32,6 +32,10 @@
   &.hideImageMobile {
     @include breakpoint-down(md) {
       flex-direction: column;
+
+      &.rightSide .loginForm {
+        padding-top: calc(5vw + $safe-area-inset-top);
+      }
     }
   }
   min-height: 100%;

@@ -11,9 +11,7 @@ export default function MobileStatusOverlay({
   kind = "layer",
 }: MobileStatusOverlayProps) {
   if (Capacitor.isNativePlatform()) {
-    const classes = classnames(styles.overlay, {
-      [styles[kind]]: kind,
-    });
+    const classes = classnames(styles.overlay, styles[kind]);
 
     return <div className={classes}></div>;
   }

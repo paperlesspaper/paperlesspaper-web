@@ -68,7 +68,7 @@ const Login = () => {
   if (isProcessingLogin) return null;
 
   return (
-    <LoginWrapper rightSide={<LoginImage />}>
+    <LoginWrapper rightSide={<LoginImage />} mobileStatusOverlayColor="green">
       <div className={styles.form}>
         <LoginWrapperTitle>
           <span>paperlesspaper</span>
