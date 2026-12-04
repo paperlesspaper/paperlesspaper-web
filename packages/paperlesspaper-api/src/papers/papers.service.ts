@@ -386,18 +386,19 @@ const updateById = async (
   return paper;
 };
 
-/**
- * Delete paper by id
- * @param {ObjectId} userId
- * @returns {Promise<Paper>}
- */
-const deleteById = async (userId: ObjectId): Promise<Paper> => {
-  const user = await getById(userId);
-  if (!user) {
+const deleteById = async (paperId: ObjectId): Promise<Paper> => {
+  const paper = await getById(paperId);
+  if (!paper) {
     throw new ApiError(httpStatus.NOT_FOUND, "Paper not found");
   }
-  await user.deleteOne();
-  return user;
+
+  const selectionPath = `meta.selectedPapers.${paper._id}`;
+  await Paper.updateMany(
+    { kind: "slides", [selectionPath]: { $exists: true } },
+    { $unset: { [selectionPath]: "" } },
+  );
+  await paper.deleteOne();
+  return paper;
 };
 
 const resolveLayout = async (paper: any) =>
@@ -1538,6 +1539,7 @@ const updateNextSlide = async (
 export default {
   resolveLayout,
   createPaper,
+  sanitizeSelectedPapers,
   getById,
   getByIds,
   queryPapersByDevice,
