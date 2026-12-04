@@ -37,7 +37,7 @@ const AuthWrapper = ({
   hideContentMobile,
   hideImageMobile,
   backLinkIconReverse = true,
-  mobileStatusOverlayColor,
+  mobileStatusOverlayColor = "background",
   width,
 }: AuthWrapperProps) => {
   const location = useLocation();
@@ -87,11 +87,9 @@ const AuthWrapper = ({
     <div id="auth-wrapper-scroll" className={classes}>
       <MobileStatusOverlay
         kind={
-          mobileStatusOverlayColor
+          rightSide && !hideImageMobile && !hideContentMobile
             ? mobileStatusOverlayColor
-            : rightSide
-              ? "green"
-              : "background"
+            : "background"
         }
       />
       <section
