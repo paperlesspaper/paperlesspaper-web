@@ -139,8 +139,10 @@ export const calendarPreviewRequestSchema = {
   }),
   body: z
     .object({
+      view: z.string().max(100).optional(),
+      timeZone: z.string().max(100).optional(),
       selectedCalendars: z.record(z.string(), z.boolean()).optional(),
-      dayRange: z.coerce.number().min(1).max(100).optional(),
+      dayRange: z.coerce.number().min(1).max(366).optional(),
       maxEvents: z.coerce.number().min(1).max(200).optional(),
       code: z.string().optional(),
       googleCalendar: z.record(z.string(), z.any()).optional(),

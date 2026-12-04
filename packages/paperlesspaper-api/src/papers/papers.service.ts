@@ -21,6 +21,7 @@ import type { PuppeteerRenderDiagnostics } from "../render/render.service";
 import type { EpdOptimizeMetaSettings } from "../render/epdOptimizeMeta";
 import { applications, applicationsByKind } from "@paperlesspaper/helpers";
 import googleCalendar from "./googleCalendar.service";
+import { pluginRenderMeta } from "./pluginRenderMeta.js";
 import qs from "qs";
 import fs from "fs";
 import path from "path";
@@ -425,7 +426,7 @@ const resolveLayout = async (paper: any) =>
           ),
           payload: {
             settings: meta.pluginSettings || {},
-            meta: { language: meta.language, pluginSettings: meta.pluginSettings || {} },
+            meta: pluginRenderMeta(meta),
             nativeSettings: {
               color: meta.color,
               orientation: meta.orientation,
@@ -540,7 +541,7 @@ const uploadSingleImageFromWebsite = async ({
       (paper.kind === "layout" ? {} : paper.meta?.pluginSettings) || {},
     );
     const calendarData = googleCalendar.paperRequiresGoogleCalendar(paper)
-      ? await googleCalendar.getCalendarEvents(paper)
+      ? await googleCalendar.getCalendarEvents(paper, { failOnError: true })
       : undefined;
     pipelineTimings.integrationPreparationMs =
       Date.now() - integrationPreparationStartedAt;
@@ -553,7 +554,7 @@ const uploadSingleImageFromWebsite = async ({
       ...(paper.kind === "layout" ? await resolveLayout(paper) : {}),
       integrationContent,
       calendarData,
-      meta: { language: paper.meta?.language },
+      meta: pluginRenderMeta(paper.meta),
       settings: paper.meta?.pluginSettings || {},
       nativeSettings: {
         color:
@@ -590,7 +591,7 @@ const uploadSingleImageFromWebsite = async ({
         orientation: paper.meta?.orientation,
         scroll: paper.kind === "layout" ? undefined : paper.meta?.scroll,
         css: paper.kind === "layout" ? undefined : paper.meta?.css,
-        paper: paper,
+        paper: { kind: paper.kind },
         data: payload,
         kind: device?.kind,
         timezone: paper.meta?.pluginManifest?.timezone,
@@ -747,8 +748,8 @@ const uploadSingleImageFromWebsite = async ({
       orientation: paper.meta?.orientation,
       scroll: paper.meta?.scroll,
       css: paper.meta?.css,
-      data: data,
-      paper: paper,
+      data,
+      paper: paper.kind === "google-calendar" ? { kind: paper.kind, meta: selectedMeta } : paper,
       kind: device?.kind,
       timezone: paper.meta?.timezone,
     });
