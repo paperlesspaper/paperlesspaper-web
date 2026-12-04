@@ -85,6 +85,14 @@ export const getEntry = catchAsync(async (req: Request, res: Response) => {
   if (!paper) {
     throw new ApiError(httpStatus.NOT_FOUND, "Paper not found");
   }
+  // Slideshows saved before deletion cleanup can still reference missing papers.
+  if (paper.kind === "slides") {
+    paper.meta = await papersService.sanitizeSelectedPapers({
+      meta: paper.meta,
+      organizationId: paper.organization,
+      deviceId: paper.deviceId,
+    });
+  }
   res.send(paper);
 });
 
