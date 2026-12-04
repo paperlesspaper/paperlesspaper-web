@@ -45,6 +45,7 @@ const config: CapacitorConfig = {
     },
     Keyboard: {
       resizeOnFullScreen: true,
+      autoBackdropColor: "dom",
     },
     BluetoothLe: {
       displayStrings: {

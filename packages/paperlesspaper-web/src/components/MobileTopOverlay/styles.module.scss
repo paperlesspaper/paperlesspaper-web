@@ -6,6 +6,7 @@
   width: 100%;
   height: $safe-area-inset-top;
   z-index: 1000;
+  pointer-events: none;
 
   @include breakpoint-up(md) {
     display: none;
@@ -17,6 +18,7 @@
 
 .background {
   background: $background-main;
+  opacity: 1;
 }
 
 .green {
