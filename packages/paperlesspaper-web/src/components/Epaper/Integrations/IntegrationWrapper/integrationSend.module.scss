@@ -56,11 +56,11 @@
   }
 }
 
-.nextSyncCallout {
-  margin-bottom: 2em;
-}
-
 .integrationSendModal {
+  .nextSyncCallout {
+    margin-bottom: 1.5rem;
+  }
+
   :global(.wfp--modal-content) {
     @include breakpoint-up(md) {
       max-width: 500px;
