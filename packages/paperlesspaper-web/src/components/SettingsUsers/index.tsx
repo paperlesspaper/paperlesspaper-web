@@ -31,32 +31,41 @@ export default function SettingsUser() {
           ...data.filter(({ id }) => id !== currentUser?.data?.id),
         ];
       }}
-      item={({ e, ...other }) => (
-        <Item
-          {...other}
-          hint={
-            currentUser?.data?.id === e?.id ? (
-              <Tag type="warning" className={styles.thisYou}>
-                <Trans>This is you</Trans>
-              </Tag>
-            ) : e.status === "invited" ? (
-              <Tag type="warning" className={styles.pending}>
-                <Trans>Pending Invitation</Trans>
-              </Tag>
-            ) : null
-          }
-          title={<UserNameNew user={e} />}
-          subContent={<>{e.meta?.phone}</>}
-          image={<Avatar kind="medium" user={e} className={styles.avatar} />}
-        >
-          {e?.role === "onlyself" && (
-            <Tag type="warning">
-              <Trans>Limited Access</Trans>
-            </Tag>
-          )}
-          <UserMeta user={e} />
-        </Item>
-      )}
+      item={({ e, ...other }) => {
+        const statusBadge = currentUser?.data?.id === e.id ? (
+          <Tag type="success" className={styles.thisYou}>
+            <Trans>This is you</Trans>
+          </Tag>
+        ) : e.status === "invited" ? (
+          <Tag type="info">
+            <Trans>Pending Invitation</Trans>
+          </Tag>
+        ) : null;
+        const limitedAccess = e.role === "onlyself";
+        const hasAddress = e.meta?.street || e.meta?.postal || e.meta?.city;
+
+        return (
+          <Item
+            {...other}
+            className={styles.userRow}
+            title={<UserNameNew user={e} />}
+            image={<Avatar kind="medium" user={e} className={styles.avatar} />}
+            subContent={e.meta?.phone}
+            hint={(statusBadge || limitedAccess) && (
+              <>
+                {statusBadge}
+                {limitedAccess && (
+                  <Tag type="info">
+                    <Trans>Limited Access</Trans>
+                  </Tag>
+                )}
+              </>
+            )}
+          >
+            {hasAddress && <UserMeta user={e} />}
+          </Item>
+        );
+      }}
     ></SettingsSidebar>
   );
 }
