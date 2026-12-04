@@ -271,8 +271,7 @@ export default function SelectApplicationModal({
               </div>
             )}
             {communityIntegrations.length > 0 && (
-              <div className={styles.integrationSection}>
-                <hr className={styles.integrationSectionDivider} />
+              <div>
                 <h3 className={styles.integrationSectionHeading}>
                   <span>
                     <Trans>Community Plugins</Trans>
