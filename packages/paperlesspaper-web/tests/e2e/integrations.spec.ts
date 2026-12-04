@@ -648,6 +648,72 @@ async function configureXkcdOpenIntegration(
   await expect(settingsDialog).toBeHidden({ timeout: 30_000 });
 }
 
+test.describe("Library editors after sending a slideshow", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test.beforeEach(async ({ page }) => {
+    const organization = { id: "org", name: "Test organization" };
+    const device = {
+      id: "frame",
+      organization: organization.id,
+      kind: "epd7",
+      paper: "slides",
+    };
+    const photo = {
+      id: "photo",
+      organization: organization.id,
+      deviceId: device.id,
+      kind: "image",
+    };
+    const slides = {
+      ...photo,
+      id: "slides",
+      kind: "slides",
+      meta: { frameKind: "epd7", selectedPapers: { photo: true } },
+    };
+
+    await page.addInitScript(() => {
+      if (window === window.top) localStorage.setItem("print-token", "test-token");
+    });
+    const responses: Record<string, unknown> = {
+      "organizations/org": organization,
+      "accounts/current": { id: "account" },
+      "users/current": { id: "user", organization: organization.id, role: "admin" },
+      users: { results: [] },
+      "devices/frame": device,
+      devices: { results: [device] },
+      "papers/slides": slides,
+      "papers/photo": photo,
+      papers: { results: [slides, photo] },
+      "papers/uploadSingleImage/slides": { ok: true },
+    };
+    await page.route("**/v1/**", (route) => {
+      const endpoint = new URL(route.request().url()).pathname.split("/v1/")[1];
+      if (!(endpoint in responses)) return route.fulfill({ status: 404 });
+      return route.fulfill({ json: responses[endpoint] });
+    });
+    await page.route("**/api/integrations?**", (route) =>
+      route.fulfill({ json: { docs: [] } }),
+    );
+    await page.goto("/org/library/device/frame/slides");
+    await sendIntegrationToFrame(page);
+    await page.getByTestId("new-intake-button").click();
+  });
+
+  for (const [name, heading] of [
+    ["New Image", "Editor"],
+    ["Weather", "Display Weather"],
+  ]) {
+    test(`opens ${name} from the library picker`, async ({ page }) => {
+      // Stay in the same page so the editor sees the completed upload in RTK Query.
+      await page.getByRole("link", { name: new RegExp(name) }).click();
+      await expect(
+        page.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+    });
+  }
+});
+
 test.describe("Paper integrations", () => {
   test.describe.configure({ mode: "serial" });
 
