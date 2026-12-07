@@ -9,6 +9,7 @@ import { devicesApi } from "ducks/devices";
 import { applicationsOnlyIcons } from "../Integrations/applications";
 import styles from "./library.module.scss";
 import UploadNotice from "../UploadNotice";
+import { useIsDesktop } from "@internetderdinge/web";
 import IntegrationEditor from "../EditorWrapper/IntegrationEditor";
 import NewEntryButton from "components/Calendar/NewEntryButton";
 import AddIcon from "components/Settings/components/AddIcon";
@@ -499,6 +500,7 @@ export default function PaperLibrary() {
   const { organization } = useParams<{ organization: string }>();
   const { t } = useTranslation();
 
+  const isDesktop = useIsDesktop();
   const [preview, setPreview] = useState<ImagePreviewData | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
   const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(
@@ -1157,7 +1159,7 @@ export default function PaperLibrary() {
           selectionMode ? styles.libraryPageSelecting : ""
         }`}
       >
-        <UploadNotice />
+        {!isDesktop && <UploadNotice />}
         <div className={styles.header}>
           <h3>
             {selectionMode ? (
@@ -1204,6 +1206,7 @@ export default function PaperLibrary() {
             )}
           </div>
         </div>
+        {isDesktop && <UploadNotice collapsible />}
         {!entries.length ? (
           <Empty
             title={<Trans>No pictures yet</Trans>}
