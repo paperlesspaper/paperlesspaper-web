@@ -15,6 +15,7 @@ import {
   aitjcizeSpectra6Palette,
   suggestCanvasImageAdjustmentOptions,
 } from "epdoptimize";
+import { resetPhoto } from "./photoPlacement";
 import EditorButton from "./EditorButton";
 import { useImageEditorContext } from "./ImageEditor";
 import {
@@ -182,10 +183,18 @@ function useImageAdjustmentSettings() {
 
   const updateSettings = React.useCallback(
     (next: EpdImageAdjustmentSettings) => {
+      const img = getActiveImage(fabricRef);
+      if (!img) return;
+      if (applyTimeout.current !== null) {
+        window.clearTimeout(applyTimeout.current);
+        applyTimeout.current = null;
+      }
       setSettings(next);
-      applySettings(next);
+      useCanvas2dFilterBackend();
+      applySettingsToImage(img, next);
+      fabricRef.current.requestRenderAll();
     },
-    [applySettings],
+    [fabricRef],
   );
 
   const update = React.useCallback(
@@ -473,7 +482,7 @@ function ToneMappingModal() {
             onClick={reset}
             icon={<FontAwesomeIcon icon={faRotate} />}
           >
-            <Trans>Reset</Trans>
+            <Trans>Reset adjustments</Trans>
           </Button>
           <Button
             kind="secondary"
@@ -941,15 +950,15 @@ function AutoAdjustmentsButton() {
 }
 
 export default function ImageAdjustments() {
-  const { fabricRef }: any = useImageEditorContext();
-  const { clearEditorDetails } = useEditor();
-  const resetAdjustments = () => {
+  const { fabricRef, imageEditorTools }: any = useImageEditorContext();
+  const { setModalOpen } = useEditor();
+  const resetSelectedPhoto = () => {
     // Close any slider first so its pending change cannot overwrite the reset.
-    clearEditorDetails?.();
+    setModalOpen(false);
     const img = getActiveImage(fabricRef);
     if (!img) return;
     useCanvas2dFilterBackend();
-    applySettingsToImage(img, DEFAULT_IMAGE_ADJUSTMENT_SETTINGS);
+    resetPhoto(img, imageEditorTools.getCanvasSize());
     fabricRef.current?.requestRenderAll?.();
     fabricRef.current?.fire?.("object:modified", { target: img, e: {} });
   };
@@ -961,14 +970,14 @@ export default function ImageAdjustments() {
 
   return (
     <>
-      <AutoAdjustmentsButton />
       <EditorButton
-        id="reset-image-adjustments"
+        id="reset-photo"
         kind="secondary"
-        text={<Trans>Reset</Trans>}
-        onClick={resetAdjustments}
+        text={<Trans>Reset photo</Trans>}
+        onClick={resetSelectedPhoto}
         icon={<FontAwesomeIcon icon={faRotate} />}
       />
+      <AutoAdjustmentsButton />
       <EditorButton
         id="image-adjustments-exposure"
         kind="secondary"

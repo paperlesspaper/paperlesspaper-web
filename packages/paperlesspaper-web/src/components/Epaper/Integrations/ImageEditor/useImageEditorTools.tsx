@@ -375,6 +375,7 @@ export default function imageEditorTools({
       img.scaleToWidth(width);
     }
 
+    img.set("memoInitialDisplayWidth", img.getScaledWidth());
     img.setControlVisible("ml", false);
     img.setControlVisible("mt", false);
     img.setControlVisible("mr", false);
@@ -491,6 +492,7 @@ export default function imageEditorTools({
     img.scaleToWidth(store.size.width);
 
     const loadedImage = await loadFabricImage(url);
+    loadedImage.set("memoInitialDisplayWidth", loadedImage.getScaledWidth());
     fabricRef.current.add(loadedImage);
   };
 
