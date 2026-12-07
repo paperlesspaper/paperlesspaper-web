@@ -583,8 +583,15 @@ test.describe("Paper lifecycle", () => {
     });
     await button("Fertig").click();
     await button("Weiter").click();
-    await button("Senden").click();
-    await expect.poll(() => Boolean(editable)).toBe(true);
+    await Promise.all([
+      page.waitForResponse(
+        (response) => response.url().includes("/papers/uploadSingleImage/") &&
+          response.request().method() === "POST",
+        { timeout: 120_000 },
+      ),
+      button("Senden").click(),
+    ]);
+    expect(editable).toBeTruthy();
     const objects = JSON.parse(editable!).objects;
     expect(
       objects.map((object: { type: string }) => object.type.toLowerCase()),
