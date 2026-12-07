@@ -47,6 +47,7 @@ vi.mock("ducks/devices", () => ({
 }));
 vi.mock("ducks/ePaper/papersApi", () => ({
   papersApi: {
+    useGetAllPapersQuery: () => ({ currentData: [] }),
     useCreateSinglePapersMutation: () => [mocks.create],
     useUploadSingleImageMutation: () => [mocks.upload],
     useUpdateSinglePapersMutation: () => [mocks.update],
@@ -75,9 +76,12 @@ vi.mock("@progressiveui/react", () => ({
     onRequestSubmit,
     primaryButtonText,
     primaryButtonDisabled,
+    secondaryButtonText,
+    onSecondarySubmit,
   }: any) => (
     <div>
       {children}
+      {secondaryButtonText && <button onClick={onSecondarySubmit}>{secondaryButtonText}</button>}
       <button onClick={onRequestSubmit} disabled={primaryButtonDisabled}>
         {primaryButtonText}
       </button>
@@ -98,8 +102,14 @@ vi.mock("@progressiveui/react", () => ({
 vi.mock(
   "../../src/components/Epaper/Integrations/ImageEditor/imageDataUrl",
   () => ({
-    prepareImageFileForEditor: (...args: any[]) => mocks.prepareImage(...args),
-    resizeImageDataUrl: async (_: number, image: string) => image,
+    prepareImageFileSourcesForEditor: async (file: File) => ({
+      previewUrl: await mocks.prepareImage(file),
+      fullWidth: file.name.startsWith("wide-") ? 200 : 100,
+      fullHeight: 100,
+    }),
+    prepareImageUrlForEditor: async ({ imageUrl }: { imageUrl: string }) => ({
+      previewUrl: imageUrl, fullWidth: 100, fullHeight: 100,
+    }),
   })
 );
 vi.mock(
@@ -217,6 +227,16 @@ async function selectFiles(
   });
   expect(container.querySelectorAll("img")).toHaveLength(expectedCount);
 }
+it("asks once for a mixed batch and exports every photo with the selected orientation", async () => {
+  await selectFiles(["wide-one.png", "square.png", "wide-two.png"], 1);
+  expect(container.textContent).toContain("Switch the canvas for this batch?");
+  click("Switch to landscape");
+  expect(container.textContent).not.toContain("Switch the canvas for this batch?");
+  await upload();
+  expect(mocks.exportImage).toHaveBeenCalledTimes(3);
+  expect(mocks.editorProps.every((props) => props.initialOrientation === "landscape")).toBe(true);
+});
+
 it("stores the exported orientation and editor settings", async () => {
   await selectFiles(["one.png"]);
   await upload();

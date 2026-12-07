@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Lõuendi suund",
+  "Keep landscape": "Jäta rõhtpaigutus",
+  "Keep portrait": "Jäta püstpaigutus",
+  "Switch to portrait": "Muuda püstpaigutuseks",
+  "Switch to landscape": "Muuda rõhtpaigutuseks",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Mõni foto on teise suunaga. Kas muuta kogu valiku lõuendi suunda?",
+  "This photo is portrait. Switch the canvas to portrait?": "See foto on püstpaigutuses. Kas muuta lõuend püstpaigutuseks?",
+  "This photo is landscape. Switch the canvas to landscape?": "See foto on rõhtpaigutuses. Kas muuta lõuend rõhtpaigutuseks?",
   "Center photo": "Keskele",
   "Reset photo": "Taasta foto",
   "Layer up": "Kiht ette",

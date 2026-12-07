@@ -20,7 +20,7 @@ import {
 } from "@fortawesome/pro-solid-svg-icons";
 import { faWikipediaW } from "@fortawesome/free-brands-svg-icons";
 
-import ImageEditor from "./ImageEditor/ImageEditor";
+import ImageEditor from "./ImageEditor/FrameImageEditor";
 import WebsiteEditor from "./WebsiteEditor/WebsiteEditor";
 import RssEditor from "./RssEditor/RssEditor";
 import CalendarEditor from "./CalendarEditor/CalendarEditor";

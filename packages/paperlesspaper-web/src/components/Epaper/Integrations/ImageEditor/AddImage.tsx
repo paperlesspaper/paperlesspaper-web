@@ -37,9 +37,13 @@ export default function AddImage() {
 
     if (!fabricRef.current) return;
 
-    await imageEditorTools.addImageFileAsEditorElement(file);
-
-    imageEditorTools.setCurrentObjectActive();
+    e.target.value = "";
+    try {
+      await imageEditorTools.importPhoto(file);
+    } catch (error) {
+      console.error("Could not import photo", error);
+      window.alert(t("Loading failed"));
+    }
   };
 
   return (

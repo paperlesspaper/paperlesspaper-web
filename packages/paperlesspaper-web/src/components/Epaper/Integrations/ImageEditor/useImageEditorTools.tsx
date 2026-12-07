@@ -32,6 +32,8 @@ import {
   prepareImageUrlForEditor,
 } from "./imageDataUrl";
 
+import { photoOrientation, type Orientation } from "./useLastPhotoOrientation";
+
 type CanvasSize = {
   width: number;
   height: number;
@@ -128,6 +130,7 @@ const canvasToObjectUrl = (canvas: HTMLCanvasElement): Promise<string | null> =>
 export default function imageEditorTools({
   fabricRef,
   store,
+  promptForOrientation,
   baseCanvasSizeRef,
   currentScaleRef,
   lastColor,
@@ -147,6 +150,21 @@ export default function imageEditorTools({
 
   const [isLoadingImageData, setIsLoadingImageData] = useState(false);
   const [imageLoadError, setImageLoadError] = useState<string | null>(null);
+  const [orientationPrompt, setOrientationPrompt] = useState<{
+    current: Orientation;
+    image: string;
+  } | null>(null);
+  const resolveOrientation = useRef<((value: Orientation | null) => void) | null>(null);
+  // A second drop must wait until the first photo has an orientation and is on the canvas.
+  const importQueue = useRef(Promise.resolve());
+  useEffect(() => () => resolveOrientation.current?.(null), []);
+
+  const chooseOrientation = (choice: Orientation) => {
+    resolveOrientation.current?.(choice);
+    resolveOrientation.current = null;
+    setOrientationPrompt(null);
+  };
+
   const previewImageObjectUrlRef = useRef<string | null>(null);
 
   const revokePreviewImageObjectUrl = () => {
@@ -291,8 +309,10 @@ export default function imageEditorTools({
     width,
     crossOrigin,
     fit,
-    matchOrientation,
     iconColor,
+    uploadedPhoto,
+    fullWidth,
+    fullHeight,
   }: {
     url: string;
     previewUrl?: string;
@@ -300,11 +320,14 @@ export default function imageEditorTools({
     width?: number;
     crossOrigin?: "anonymous" | "" | null;
     fit?: "cover";
-    matchOrientation?: boolean;
     iconColor?: string | null;
+    uploadedPhoto?: boolean;
+    fullWidth?: number;
+    fullHeight?: number;
   }) => {
     if (!url || !fabricRef?.current) return null;
 
+    const canvas = fabricRef.current;
     let source = {
       previewUrl: previewUrl || url,
       fullUrl: fullUrl || url,
@@ -322,14 +345,20 @@ export default function imageEditorTools({
     }
 
     const img = await loadFabricImage(source.previewUrl, { crossOrigin });
-    if (!img) return null;
-    const canvas = fabricRef.current;
-    if (matchOrientation) {
-      const orientation = img.width > img.height ? "landscape" : "portrait";
-      const target = store.rotationList[orientation];
-      baseCanvasSizeRef.current = { width: target.width, height: target.height };
-      store.form.setValue("meta.orientation", orientation);
-      await resizeCanvas({});
+    if (!img || canvas !== fabricRef.current) return null;
+    const firstPhoto =
+      uploadedPhoto && store.urlId === "new" && !canvas.getObjects().length;
+    if (firstPhoto && promptForOrientation) {
+      const current: Orientation = store.form.getValues("meta.orientation") || "portrait";
+      const photo = photoOrientation(fullWidth || img.width, fullHeight || img.height);
+      if (photo && photo !== current) {
+        const choice = await new Promise<Orientation | null>((resolve) => {
+          resolveOrientation.current = resolve;
+          setOrientationPrompt({ current, image: source.previewUrl });
+        });
+        if (!choice || canvas !== fabricRef.current) return null;
+        if (choice !== current) setCanvasOrientation(choice);
+      }
     }
     const canvasSize = getCanvasSize();
 
@@ -417,16 +446,31 @@ export default function imageEditorTools({
     );
   };
 
-  const addImageFileAsEditorElement = async (file: File) => {
-    if (!file || !isImageFile(file) || !fabricRef?.current) return null;
-
-    const source = await prepareImageFileSourcesForEditor(file);
-    return addImageFromUrl({
-      url: source.fullUrl,
-      previewUrl: source.previewUrl,
-      fullUrl: source.fullUrl,
-      width: store.size.width,
+  const importPhoto = (fileOrUrl: File | string) => {
+    const canvas = fabricRef.current;
+    const add = async () => {
+      if (!canvas || canvas !== fabricRef.current) return null;
+      const source = typeof fileOrUrl === "string"
+        ? await prepareImageUrlForEditor({ imageUrl: fileOrUrl })
+        : await prepareImageFileSourcesForEditor(fileOrUrl);
+      if (canvas !== fabricRef.current) return null;
+      return addImageFromUrl({
+        url: source.fullUrl,
+        ...source,
+        uploadedPhoto: true,
+        fit: "cover",
+      });
+    };
+    setIsLoadingImageData(true);
+    const result = importQueue.current.then(add);
+    const finished = result.then(() => undefined, () => undefined);
+    importQueue.current = finished;
+    void finished.then(() => {
+      if (importQueue.current === finished && fabricRef.current === canvas) {
+        setIsLoadingImageData(false);
+      }
     });
+    return result;
   };
 
   const setCurrentObjectActive = () => {
@@ -482,39 +526,14 @@ export default function imageEditorTools({
     fabricRef.current = null;
   };
 
-  // Fabric.js image function
-  const canvasImage = async (url) => {
-    const img = new fabric.Image(url);
-    img.set({
-      left: 0,
-      top: 0,
-    });
-    img.scaleToWidth(store.size.width);
-
-    const loadedImage = await loadFabricImage(url);
-    loadedImage.set("memoInitialDisplayWidth", loadedImage.getScaledWidth());
-    fabricRef.current.add(loadedImage);
-  };
-
-  const handlePasteAnywhere = (event) => {
+  const handlePasteAnywhere = (event: ClipboardEvent) => {
+    if (event.target instanceof HTMLElement && (
+      event.target.isContentEditable || event.target.closest("input, textarea, select")
+    )) return;
+    const file = getImageFileFromDataTransfer(event.clipboardData);
+    if (!file) return;
     event.preventDefault();
-    event.stopPropagation();
-
-    // Get the data of clipboard
-    const clipboardItems = event.clipboardData.items;
-    const items = [].slice.call(clipboardItems).filter(function (item) {
-      // Filter the image items only
-      return item.type.indexOf("image") !== -1;
-    });
-    if (items.length === 0) {
-      return;
-    }
-
-    const item = items[0];
-    // Get the blob of image
-    const blob = item.getAsFile();
-    const imageURL = window.webkitURL.createObjectURL(blob);
-    void canvasImage(imageURL);
+    void importPhoto(file).catch((err) => console.error("Could not paste photo", err));
   };
 
   const handleDragOverAnywhere = (event: DragEvent) => {
@@ -535,7 +554,7 @@ export default function imageEditorTools({
     const imageFile = getImageFileFromDataTransfer(event.dataTransfer);
     if (!imageFile) return;
 
-    void addImageFileAsEditorElement(imageFile).catch((err) => {
+    void importPhoto(imageFile).catch((err) => {
       console.error("Failed to add dropped image to editor", err);
     });
   };
@@ -567,11 +586,10 @@ export default function imageEditorTools({
     }
   };
 
-  const rotateScreen = () => {
+  const setCanvasOrientation = (orientation: Orientation) => {
     disableDrawingMode();
-    const selectedRotation: any = Object.values(store.rotationList).find(
-      (e: any) => e.name !== store.size.name,
-    );
+    const previousSize = getCanvasSize();
+    const selectedRotation = store.rotationList[orientation];
 
     fabricRef.current.setDimensions({
       width: selectedRotation.width,
@@ -595,11 +613,11 @@ export default function imageEditorTools({
         !obj.iconColor
       ) {
         // Keep the photograph's zoom and offset relative to a frame-filling crop.
-        resizeImageForOrientation(obj, store.size, selectedRotation);
+        resizeImageForOrientation(obj, previousSize, selectedRotation);
       } else {
         obj.set({
-          left: obj.left + (selectedRotation.width - store.size.width) / 2,
-          top: obj.top + (selectedRotation.height - store.size.height) / 2,
+          left: obj.left + (selectedRotation.width - previousSize.width) / 2,
+          top: obj.top + (selectedRotation.height - previousSize.height) / 2,
         });
         obj.setCoords();
       }
@@ -607,6 +625,10 @@ export default function imageEditorTools({
     resizeCanvas({});
     store.form.setValue("meta.orientation", selectedRotation.name, { shouldDirty: true });
   };
+
+  const rotateScreen = () => setCanvasOrientation(
+    store.form.getValues("meta.orientation") === "landscape" ? "portrait" : "landscape",
+  );
 
   // Snap rotation to increments and strong cardinal angles
   const snapRotation = (angleDeg: number, step = 15, strongThreshold = 7) => {
@@ -959,7 +981,8 @@ export default function imageEditorTools({
     disableDrawingMode,
     toggleDrawingMode,
     disposeFabric,
-    canvasImage,
+    chooseOrientation,
+    orientationPrompt,
     handlePasteAnywhere,
     handleDragOverAnywhere,
     handleDropAnywhere,
@@ -977,7 +1000,7 @@ export default function imageEditorTools({
     isQrObject,
     addQrCodeObject,
     addImageFromUrl,
-    addImageFileAsEditorElement,
+    importPhoto,
     updateQrCodeObject,
     generatePreview,
     activeObject,

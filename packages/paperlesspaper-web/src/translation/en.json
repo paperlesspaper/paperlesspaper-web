@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Canvas orientation",
+  "Keep landscape": "Keep landscape",
+  "Keep portrait": "Keep portrait",
+  "Switch to portrait": "Switch to portrait",
+  "Switch to landscape": "Switch to landscape",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Some photos have a different orientation. Switch the canvas for this batch?",
+  "This photo is portrait. Switch the canvas to portrait?": "This photo is portrait. Switch the canvas to portrait?",
+  "This photo is landscape. Switch the canvas to landscape?": "This photo is landscape. Switch the canvas to landscape?",
   "Center photo": "Center photo",
   "Reset photo": "Reset photo",
   "Layer up": "Layer up",

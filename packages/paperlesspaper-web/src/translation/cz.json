@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Orientace plátna",
+  "Keep landscape": "Ponechat na šířku",
+  "Keep portrait": "Ponechat na výšku",
+  "Switch to portrait": "Změnit na výšku",
+  "Switch to landscape": "Změnit na šířku",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Některé fotografie mají jinou orientaci. Změnit orientaci plátna pro celý výběr?",
+  "This photo is portrait. Switch the canvas to portrait?": "Tato fotografie je na výšku. Změnit orientaci plátna na výšku?",
+  "This photo is landscape. Switch the canvas to landscape?": "Tato fotografie je na šířku. Změnit orientaci plátna na šířku?",
   "Center photo": "Na střed",
   "Reset photo": "Obnovit foto",
   "Layer up": "Vrstvu výš",

@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Arbetsytans orientering",
+  "Keep landscape": "Behåll liggande format",
+  "Keep portrait": "Behåll stående format",
+  "Switch to portrait": "Byt till stående format",
+  "Switch to landscape": "Byt till liggande format",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Vissa foton har en annan orientering. Vill du byta format på arbetsytan för hela urvalet?",
+  "This photo is portrait. Switch the canvas to portrait?": "Fotot är stående. Vill du byta till stående arbetsyta?",
+  "This photo is landscape. Switch the canvas to landscape?": "Fotot är liggande. Vill du byta till liggande arbetsyta?",
   "Center photo": "Centrera",
   "Reset photo": "Återställ foto",
   "Layer up": "Lager upp",

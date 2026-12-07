@@ -42,7 +42,7 @@ it("keeps the selected object and photo tools in sync when rotating the frame", 
         rotationList: {
           landscape: { name: "landscape", width: 800, height: 480 },
         },
-        form: { setValue },
+        form: { getValues: () => "portrait", setValue },
       },
     });
     return null;

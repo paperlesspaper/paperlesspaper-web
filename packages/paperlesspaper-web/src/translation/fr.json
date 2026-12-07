@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Orientation du canevas",
+  "Keep landscape": "Garder le format paysage",
+  "Keep portrait": "Garder le format portrait",
+  "Switch to portrait": "Passer au format portrait",
+  "Switch to landscape": "Passer au format paysage",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Certaines photos ont une orientation différente. Changer le format du canevas pour cette sélection ?",
+  "This photo is portrait. Switch the canvas to portrait?": "Cette photo est en portrait. Passer le canevas au format portrait ?",
+  "This photo is landscape. Switch the canvas to landscape?": "Cette photo est en paysage. Passer le canevas au format paysage ?",
   "Center photo": "Centrer",
   "Reset photo": "Réinit. photo",
   "Layer up": "Plan avant",
