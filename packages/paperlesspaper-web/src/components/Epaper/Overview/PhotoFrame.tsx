@@ -1,3 +1,4 @@
+import { hasRequiredPermission } from "../Integrations/OpenIntegrationEditor/manifest";
 import { applicationsByKind } from "@paperlesspaper/helpers";
 import {
   devAppsBaseReplacement,
@@ -255,14 +256,34 @@ export default function PhotoFrame({
   );
   // React Hook Form can update nested fields without replacing meta. Build a
   // fresh payload on each render so those edits trigger the preview's messages.
-  const previewInitData: Record<string, unknown> = {
-    ...paper,
+  const previewMeta = { ...paper?.meta, ...watchAll?.meta };
+  const previewKind = watchAll?.kind ?? paper?.kind;
+  const needsCalendar = previewKind === "google-calendar" ||
+    (previewKind === "plugin" && hasRequiredPermission(previewMeta.pluginManifest, "googleCalendar"));
+  const sourceCalendar = needsCalendar ? previewMeta.calendarData : undefined;
+  const calendarData = sourceCalendar && {
+    events: sourceCalendar.events,
+    calendars: sourceCalendar.calendars,
+    colors: sourceCalendar.colors,
+  };
+  // Only public render inputs cross the iframe boundary. OAuth state belongs to the host.
+  const previewInitData = {
+    id: paper?.id,
+    kind: previewKind,
     integrationContent:
       pushPreviewAllowed &&
       contentMatchesPushIntegration(paper, pushSource.currentData)
         ? pushSource.currentData?.content
         : undefined,
-    meta: { ...paper?.meta, ...watchAll?.meta },
+    meta: {
+      ...legacySelectedMeta,
+      language: previewMeta.language,
+      pluginManifest: { language: previewMeta.pluginManifest?.language },
+      pluginSettings: previewMeta.pluginSettings,
+      color: previewMeta.color,
+      orientation: previewMeta.orientation,
+      calendarData,
+    },
   };
 
   const isSendingImage =
@@ -302,7 +323,7 @@ export default function PhotoFrame({
         {({ scale }) =>
           isPreview ? (
             <IntegrationPreview
-              calendarPostData={watchAll?.meta?.calendarData}
+              calendarPostData={calendarData}
               emptyMessage={components?.EmptyMessage}
               initData={previewInitData}
               onSelectWebsite={() => setModalOpen("website")}

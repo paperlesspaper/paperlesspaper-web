@@ -119,7 +119,7 @@ export const getCalendarByEntry = catchAsync(
 // Lightweight endpoint for refreshing calendar data without mutating the paper document
 export const getCalendarPreview = catchAsync(
   async (req: Request, res: Response) => {
-    const { selectedCalendars, dayRange, maxEvents, code, googleCalendar } =
+    const { selectedCalendars, dayRange, maxEvents, view, timeZone, code, googleCalendar } =
       req.body || {};
     const paper = await papersService.getById(req.params.paperId);
 
@@ -152,12 +152,15 @@ export const getCalendarPreview = catchAsync(
       };
     }
 
-    if (typeof dayRange !== "undefined") {
-      mergedMeta.dayRange = dayRange;
-    }
-
-    if (typeof maxEvents !== "undefined") {
-      mergedMeta.maxEvents = maxEvents;
+    const previewSettings = plainPaper.kind === "plugin"
+      ? { ...plainPaper.meta?.pluginSettings }
+      : mergedMeta;
+    if (dayRange !== undefined) previewSettings.dayRange = dayRange;
+    if (maxEvents !== undefined) previewSettings.maxEvents = maxEvents;
+    if (plainPaper.kind === "plugin") {
+      if (view !== undefined) previewSettings.view = view;
+      if (timeZone !== undefined) previewSettings.timeZone = timeZone;
+      mergedMeta.pluginSettings = previewSettings;
     }
 
     const preview = await googleCalendarService.updateGoogleCalendarEvents({

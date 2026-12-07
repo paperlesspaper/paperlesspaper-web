@@ -60,8 +60,17 @@ it("sends nested form edits to the existing preview without waiting for new cale
     meta: {
       pluginConfigUrl: "https://integrations.example/calendar/config.json",
       pluginRenderPage: "https://integrations.example/calendar/render.html",
+      pluginManifest: { requiredPermissions: ["googleCalendar"], language: ["en", "de"] },
+      code: "credential-test-code",
+      googleCalendar: {
+        access_token: "credential-test-access",
+        refresh_token: "credential-test-refresh",
+        id_token: "credential-test-id",
+        serverAuthCode: "credential-test-native-code",
+        lastExchangedServerAuthCode: "credential-test-used-code",
+      },
       pluginSettings: { view: "agenda", fontScale: 100 },
-      calendarData: { events: [{ summary: "Design review" }] },
+      calendarData: { events: [{ summary: "Design review" }], calendarAuth: "credential-test-extra" },
     },
   };
   function Editor() {
@@ -80,6 +89,14 @@ it("sends nested form edits to the existing preview without waiting for new cale
       messages.push(JSON.parse(JSON.stringify(message)));
     });
     act(() => iframe.dispatchEvent(new Event("load")));
+    expect(messages.map(message => message.type)).toEqual(["INIT", "GOOGLECALENDAR"]);
+    expect(JSON.stringify(messages)).not.toContain("credential-test");
+    expect(iframe.src).not.toContain("credential-test");
+    expect(messages[0].data.meta.pluginManifest.language).toEqual(["en", "de"]);
+    messages.length = 0;
+    act(() => state.form!.setValue("meta.googleCalendar.access_token", "credential-test-rotated"));
+    expect(messages.length).toBeGreaterThan(0);
+    expect(JSON.stringify(messages)).not.toContain("credential-test");
     expect(messages.at(-1).data.meta.pluginSettings.view).toBe("agenda");
 
     for (const view of ["rolling-week", "day-timeline", "year"]) {
@@ -99,6 +116,17 @@ it("sends nested form edits to the existing preview without waiting for new cale
     expect(messages.at(-1).data.meta.pluginSettings.view).toBe("year");
     expect(messages.at(-1).data.meta.pluginSettings.fontScale).toBe(125);
     expect(paper.meta.pluginSettings.view).toBe("agenda");
+
+    messages.length = 0;
+    act(() => state.form!.setValue("meta.pluginManifest.requiredPermissions", []));
+    expect(messages.map(message => message.type)).toEqual(["INIT"]);
+    expect(messages[0].data.meta.calendarData).toBeUndefined();
+
+    messages.length = 0;
+    act(() => state.form!.setValue("kind", "google-calendar"));
+    expect(messages.map(message => message.type)).toEqual(["INIT", "GOOGLECALENDAR"]);
+    expect(messages.at(-1).data.calendarData.events).toEqual([{ summary: "Updated event" }]);
+    expect(JSON.stringify(messages)).not.toContain("credential-test");
   } finally {
     act(() => root.unmount());
     host.remove();

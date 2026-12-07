@@ -76,6 +76,18 @@ describe("Calendar authorization code lifecycle", () => {
     expect(mocks.updateById).not.toHaveBeenCalled();
   });
 
+  it("previews unsaved plugin settings without modifying the stored paper", async () => {
+    const savedSettings = { view: "agenda", dayRange: 3, maxEvents: 2, locale: "en-US" };
+    const paper = { kind: "plugin", meta: { dayRange: 3, pluginSettings: { ...savedSettings } } };
+    mocks.getById.mockResolvedValue(paper);
+    const edits = { view: "rolling-week-list", timeZone: "Europe/London", dayRange: 7, maxEvents: 50 };
+    await getCalendarPreview({ params: { paperId: "paper-id" }, body: edits } as any, response() as any, vi.fn());
+    expect(mocks.updateGoogleCalendarEvents).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ pluginSettings: { ...savedSettings, ...edits } }),
+    }));
+    expect(paper.meta.pluginSettings).toEqual(savedSettings);
+  });
+
   it("still exchanges a freshly supplied reauthorization code", async () => {
     await getCalendarPreview(
       { params: { paperId: "paper-id" }, body: { code: "fresh-code" } } as any,
