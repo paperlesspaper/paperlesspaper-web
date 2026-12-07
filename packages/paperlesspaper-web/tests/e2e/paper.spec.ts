@@ -346,6 +346,7 @@ test.describe("Paper lifecycle", () => {
   let createdOrganizationId: string | undefined;
   let createdDeviceId: string | undefined;
   let createdPaperId: string | undefined;
+  const historyPaperIds: string[] = [];
 
   test.afterEach(async ({ page, request }) => {
     if (createdPaperId) {
@@ -356,6 +357,11 @@ test.describe("Paper lifecycle", () => {
       createdPaperId = undefined;
     }
 
+    for (const id of historyPaperIds.splice(0)) {
+      await apiJson(page, request, `/papers/${id}`, {
+        method: "DELETE", expectedStatus: [200, 404],
+      });
+    }
     if (createdDeviceId) {
       await apiJson(page, request, `/devices/${createdDeviceId}`, {
         method: "DELETE",
@@ -369,6 +375,68 @@ test.describe("Paper lifecycle", () => {
       createdOrganizationId = undefined;
     }
   });
+
+  for (const orientation of ["landscape", "portrait"] as const) {
+    test(`uses the last photo orientation and saves the chosen ${orientation} canvas`, async ({
+      page, request,
+    }, testInfo) => {
+      test.setTimeout(120_000);
+      const organization = await createTemporaryOrganization(page);
+      createdOrganizationId = organization;
+      const { id: deviceId } = await createTemporaryTestDevice(page, request, organization);
+      createdDeviceId = deviceId;
+
+      for (const [kind, savedOrientation] of [["image", "landscape"], ["calendar", "portrait"]]) {
+        const paper = await apiJson<PaperResponse>(page, request, "/papers", {
+          method: "POST",
+          expectedStatus: 201,
+          data: { organization, deviceId, kind, meta: { orientation: savedOrientation } },
+        });
+        historyPaperIds.push(paper.id);
+      }
+      await openNewSingleImageEditor(page, organization, deviceId);
+
+      // Phone cameras often store landscape pixels with a portrait EXIF orientation.
+      await page.locator("#uploader").setInputFiles("tests/e2e/fixtures/portrait-phone.jpg");
+      const prompt = page.getByRole("dialog", { name: "Canvas orientation" });
+      await expect(prompt.getByText("This photo is portrait. Switch the canvas to portrait?")).toBeVisible();
+      const switchButton = prompt.getByRole("button", { name: "Switch to portrait" });
+      const keepButton = prompt.getByRole("button", { name: "Keep landscape" });
+      await expect(switchButton).toHaveClass(/\bwfp--btn--primary\b/);
+      await expect(keepButton).toHaveClass(/\bwfp--btn--secondary\b/);
+      await captureMilestone(page, testInfo, "01-orientation-choice.png");
+      const keep = orientation === "landscape";
+      await (keep ? keepButton : switchButton).click();
+      await expect(page.getByRole("button", { name: "Size" })).toBeVisible();
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await captureMilestone(page, testInfo, `02-${orientation}-canvas.png`);
+
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      const preview = page.getByRole("img", { name: "Preview for the e-paper display" });
+      await expect(preview).toBeVisible();
+      const dimensions = keep ? [800, 480] : [480, 800];
+      await expect.poll(() =>
+        preview.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
+      ).toEqual(dimensions);
+      await captureMilestone(page, testInfo, `03-${orientation}-preview.png`);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+
+      // Capture the real multipart export without delivering files to a physical frame.
+      let exported: CapturedImageUpload | undefined;
+      await page.route(/\/papers\/uploadSingleImage\//, async (route) => {
+        exported = await captureImageUpload(route.request());
+        createdPaperId = new URL(route.request().url()).pathname.split("/").pop();
+        await route.fulfill({ json: {} });
+      });
+      await sendImageEditorToFrame(page);
+      expect(exported?.previewImage).toBeTruthy();
+      const originalPng = exported!.previewImage!;
+      expect([originalPng.readUInt32BE(16), originalPng.readUInt32BE(20)]).toEqual(dimensions);
+      expect(JSON.parse(exported!.editableJson!).objects).toHaveLength(1);
+      const saved = await apiJson<PaperResponse>(page, request, `/papers/${createdPaperId}`);
+      expect(saved.meta?.orientation).toBe(orientation);
+    });
+  }
 
   test("adds, updates, and deletes a paper in the single image editor", async ({
     page,

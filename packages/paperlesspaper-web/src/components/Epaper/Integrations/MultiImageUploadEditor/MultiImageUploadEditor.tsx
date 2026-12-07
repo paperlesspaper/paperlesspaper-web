@@ -16,8 +16,8 @@ import { devicesApi } from "ducks/devices";
 import { papersApi } from "ducks/ePaper/papersApi";
 import { useActiveUserDevice } from "helpers/useUsers";
 import {
-  prepareImageFileForEditor,
-  resizeImageDataUrl,
+  prepareImageFileSourcesForEditor,
+  prepareImageUrlForEditor,
 } from "../ImageEditor/imageDataUrl";
 import ImageEditor, {
   ImageEditorHandle,
@@ -34,6 +34,9 @@ import styles from "./multiImageUploadEditor.module.scss";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faImages } from "@fortawesome/pro-solid-svg-icons";
 
+import { photoOrientation, useLastPhotoOrientation, type Orientation } from "../ImageEditor/useLastPhotoOrientation";
+import OrientationPrompt from "../ImageEditor/OrientationPrompt";
+
 type EditorParams = {
   organization: string;
   page: string;
@@ -44,6 +47,8 @@ export type SelectedImage = {
   id: string;
   fileName: string;
   imageUrl: string;
+  aspect?: Orientation;
+  orientation?: Orientation;
   editorState?: ImageEditorState;
   status?: "pending" | "uploading" | "failed" | "uploaded";
 };
@@ -99,7 +104,26 @@ export default function MultiImageUploadEditor() {
     null
   );
 
-  const isBusy = isUploading || isPreparingImages;
+  const historyOrientation = useLastPhotoOrientation();
+  const [pendingImages, setPendingImages] = React.useState<SelectedImage[]>([]);
+  const mismatch = pendingImages.find((image) =>
+    image.aspect && image.aspect !== historyOrientation.orientation
+  );
+  const confirmBatch = React.useCallback((orientation: Orientation) => {
+    setSelectedImages((previous) => [
+      ...previous,
+      ...pendingImages.map((image) => ({ ...image, orientation })),
+    ]);
+    setPendingImages([]);
+  }, [pendingImages]);
+
+  React.useEffect(() => {
+    if (pendingImages.length && !historyOrientation.loading && !mismatch) {
+      confirmBatch(historyOrientation.orientation);
+    }
+  }, [pendingImages, mismatch, historyOrientation.loading, historyOrientation.orientation, confirmBatch]);
+
+  const isBusy = isUploading || isPreparingImages || pendingImages.length > 0;
   const remainingImages = selectedImages.filter(
     (image) => image.status !== "uploaded"
   );
@@ -327,18 +351,19 @@ export default function MultiImageUploadEditor() {
           continue;
         }
         try {
-          const imageUrl = await prepareImageFileForEditor(file);
+          const source = await prepareImageFileSourcesForEditor(file);
           nextSelected.push({
             id: uuidv4(),
             fileName: file.name,
-            imageUrl,
+            imageUrl: source.previewUrl,
+            aspect: photoOrientation(source.fullWidth, source.fullHeight),
           });
         } catch (error) {
           console.error("Could not prepare image", file.name, error);
           failedFiles.push(file.name);
         }
       }
-      setSelectedImages((previous) => [...previous, ...nextSelected]);
+      setPendingImages(nextSelected);
       setPreparationErrors(failedFiles);
     } finally {
       operationInProgress.current = false;
@@ -366,7 +391,7 @@ export default function MultiImageUploadEditor() {
   React.useEffect(() => {
     let isMounted = true;
     const payload = getShareTargetPayload(shareTargetId);
-    if (!payload?.images?.length) return;
+    if (!payload?.images?.length || !activeUserDevices.data?.id) return;
 
     operationInProgress.current = true;
     setIsPreparingImages(true);
@@ -383,20 +408,20 @@ export default function MultiImageUploadEditor() {
             name: fileName,
           });
           try {
-            const imageUrl = await resizeImageDataUrl(
-              1280,
-              await getShareTargetImageDataUrl(image),
-              image.mimeType
-            );
-            sharedImages.push({ id: uuidv4(), fileName, imageUrl });
+            const source = await prepareImageUrlForEditor({
+              imageUrl: await getShareTargetImageDataUrl(image),
+              mimeType: image.mimeType,
+            });
+            sharedImages.push({
+              id: uuidv4(), fileName, imageUrl: source.previewUrl,
+              aspect: photoOrientation(source.fullWidth, source.fullHeight),
+            });
           } catch {
             failedFiles.push(fileName);
           }
         }
         if (!isMounted) return;
-        setSelectedImages((previous) =>
-          previous.length ? previous : sharedImages
-        );
+        setPendingImages(sharedImages);
         setPreparationErrors(failedFiles);
       } finally {
         if (isMounted) {
@@ -409,7 +434,7 @@ export default function MultiImageUploadEditor() {
     return () => {
       isMounted = false;
     };
-  }, [shareTargetId]);
+  }, [shareTargetId, activeUserDevices.data?.id]);
 
   React.useEffect(() => {
     mounted.current = true;
@@ -422,11 +447,11 @@ export default function MultiImageUploadEditor() {
 
   return (
     <>
-      {isBusy && (
+      {(isPreparingImages || isUploading || (pendingImages.length > 0 && historyOrientation.loading)) && (
         <OverlayLoading
           description={
             <span role="status">
-              {isPreparingImages ? (
+              {!isUploading ? (
                 <Trans>Preparing images...</Trans>
               ) : (
                 <Trans>Uploading images and creating papers...</Trans>
@@ -557,6 +582,14 @@ export default function MultiImageUploadEditor() {
           />
         </div>
       </Modal>
+      {mismatch && !historyOrientation.loading && (
+        <OrientationPrompt
+          current={historyOrientation.orientation}
+          image={mismatch.imageUrl}
+          batch={pendingImages.length > 1}
+          onChoose={confirmBatch}
+        />
+      )}
       {editorImage && (
         <div
           style={
@@ -577,6 +610,7 @@ export default function MultiImageUploadEditor() {
             open={activeEditor.mode === "edit"}
             inline={activeEditor.mode === "upload"}
             image={editorImage.imageUrl}
+            initialOrientation={editorImage.orientation}
             initialState={editorImage.editorState}
             onSourceReady={onEditorReady}
             onRequestCloseOverride={closeEditor}

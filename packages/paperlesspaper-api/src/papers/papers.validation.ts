@@ -124,7 +124,7 @@ export const queryPapersByDeviceSchema = {
   ...zPagination,
   query: zPagination.query
     .extend({
-      //deviceId: zObjectId,
+      orientedImagesOnly: z.literal("true").optional(),
       deviceId: zObjectIdFor("deviceId").optional(),
       organization: zObjectIdFor("organization").optional(),
     })

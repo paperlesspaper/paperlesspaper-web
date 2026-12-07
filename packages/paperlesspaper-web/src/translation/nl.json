@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Oriëntatie van het canvas",
+  "Keep landscape": "Liggend behouden",
+  "Keep portrait": "Staand behouden",
+  "Switch to portrait": "Naar staand wisselen",
+  "Switch to landscape": "Naar liggend wisselen",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Sommige foto's hebben een andere oriëntatie. Het canvas voor deze selectie draaien?",
+  "This photo is portrait. Switch the canvas to portrait?": "Deze foto is staand. Het canvas naar staand draaien?",
+  "This photo is landscape. Switch the canvas to landscape?": "Deze foto is liggend. Het canvas naar liggend draaien?",
   "Active on <frames/>": "Actief op <frames/>",
   "Which slideshow would you like to add this to? You don’t need to select a frame.": "Aan welke diavoorstelling wil je dit toevoegen? Je hoeft geen fotolijst te selecteren.",
   "On this device, via Google Firebase.": "Op dit apparaat, via Google Firebase.",

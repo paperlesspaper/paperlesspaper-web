@@ -72,7 +72,11 @@ export const queryPapersByDevice = catchAsync(
     ]);
     const options = pick(req.query, ["sortBy", "limit", "page"]);
 
-    const result = await papersService.queryPapersByDevice(filter, {
+    const imageFilter = req.query.orientedImagesOnly === "true"
+      ? { kind: "image", "meta.orientation": { $in: ["portrait", "landscape"] } }
+      : {};
+
+    const result = await papersService.queryPapersByDevice({ ...filter, ...imageFilter }, {
       ...options,
       timestamps: true,
     });

@@ -437,11 +437,7 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
           imageEditorTools.setCurrentObjectActive();
         }
       } else {
-        const loadedImage = await imageEditorTools.addImageFromUrl({
-          url: image,
-          fit: "cover",
-          matchOrientation: true,
-        });
+        const loadedImage = await imageEditorTools.importPhoto(image);
         if (!loadedImage) {
           throw new Error("Image could not be loaded.");
         }

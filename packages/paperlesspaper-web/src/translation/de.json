@@ -1,4 +1,12 @@
 {
+  "Canvas orientation": "Ausrichtung der Leinwand",
+  "Keep landscape": "Querformat beibehalten",
+  "Keep portrait": "Hochformat beibehalten",
+  "Switch to portrait": "Zum Hochformat wechseln",
+  "Switch to landscape": "Zum Querformat wechseln",
+  "Some photos have a different orientation. Switch the canvas for this batch?": "Einige Fotos haben eine andere Ausrichtung. Soll die Leinwand für diese Auswahl gedreht werden?",
+  "This photo is portrait. Switch the canvas to portrait?": "Dieses Foto ist im Hochformat. Soll die Leinwand ins Hochformat wechseln?",
+  "This photo is landscape. Switch the canvas to landscape?": "Dieses Foto ist im Querformat. Soll die Leinwand ins Querformat wechseln?",
   "Active on <frames/>": "Aktiv auf <frames/>",
   "Which slideshow would you like to add this to? You don’t need to select a frame.": "Zu welcher Diashow hinzufügen? Einen Rahmen musst du nicht auswählen.",
   "On this device, via Google Firebase.": "Auf diesem Gerät, über Google Firebase.",

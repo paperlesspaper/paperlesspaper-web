@@ -378,7 +378,7 @@ export default function useIntegrationForm({ defaultValues }) {
       },
     },
     {
-      skip: activeUserDevices.data?.id === undefined,
+      skip: !activeUserDevices.data?.id || Boolean(defaultValues.kind === "image" && validOrientation(defaultValues.meta?.orientation)),
     },
   );
 
