@@ -21,6 +21,7 @@ function LayerButtons({
   canvas: Canvas;
   object: FabricObject;
 }) {
+  const { markCanvasEdited } = useImageEditorContext();
   const [, refresh] = React.useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
     const added = canvas.on("object:added", refresh);
@@ -35,16 +36,12 @@ function LayerButtons({
   const index = objects.indexOf(object);
   if (index < 0 || objects.length < 2) return null;
 
-  const move = (
-    forward: boolean,
-    event: React.MouseEvent<HTMLButtonElement>,
-  ) => {
+  const move = (forward: boolean) => {
     const moved = forward
       ? canvas.bringObjectForward(object)
       : canvas.sendObjectBackwards(object);
     if (!moved) return;
-    canvas.requestRenderAll();
-    canvas.fire("object:modified", { target: object, e: event.nativeEvent });
+    markCanvasEdited();
     refresh();
   };
 
@@ -54,17 +51,13 @@ function LayerButtons({
         text={<Trans>Layer up</Trans>}
         icon={<FontAwesomeIcon icon={faBringForward} />}
         disabled={index === objects.length - 1}
-        onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
-          move(true, event)
-        }
+        onClick={() => move(true)}
       />
       <EditorButton
         text={<Trans>Layer down</Trans>}
         icon={<FontAwesomeIcon icon={faSendBackward} />}
         disabled={index === 0}
-        onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
-          move(false, event)
-        }
+        onClick={() => move(false)}
       />
     </>
   );

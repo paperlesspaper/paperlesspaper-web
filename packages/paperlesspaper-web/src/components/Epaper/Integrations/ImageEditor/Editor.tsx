@@ -33,6 +33,8 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   const { t } = useTranslation();
   const {
     fabricRef,
+    markCanvasEdited,
+    suppressDirtyRef,
     lastColor,
     setLastColor,
     brushWidth,
@@ -63,7 +65,6 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
 
   const [generateImageUrlAlt] = papersApi.useGenerateImageUrlAltMutation();
 
-  const suppressDirtyRef = useRef(true);
   const hasUserInteractedRef = useRef(false);
   const loadedImageRef = useRef<string | null>(null);
   const imageEditorToolsRef = useRef(imageEditorTools);
@@ -79,12 +80,8 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   });
 
   const markCanvasDirty = (event?: any) => {
-    if (suppressDirtyRef.current) return;
     if (!hasUserInteractedRef.current && !event?.e) return;
-    if (!store?.form?.setValue) return;
-    store.form.setValue("dataEditable", `__dirty__${Date.now()}`, {
-      shouldDirty: true,
-    });
+    markCanvasEdited();
   };
 
   const loadeImageData = async () => {

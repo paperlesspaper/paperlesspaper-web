@@ -532,6 +532,20 @@ test.describe("Paper lifecycle", () => {
     await surface.click();
     await expect(button("Bild-Reset")).toHaveCount(0);
     await expect(button("Ebene vor")).toBeDisabled();
+
+    // Reordering was the only edit after reopening. Closing must warn about it.
+    const [message] = await Promise.all([
+      page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+        await dialog.dismiss();
+        return dialog.message();
+      }),
+      page
+        .getByRole("dialog")
+        .filter({ has: surface })
+        .locator(".wfp--modal-close")
+        .click(),
+    ]);
+    expect(message).toContain("ohne zu speichern");
   });
 
   test("adds, updates, and deletes a paper in the single image editor", async ({

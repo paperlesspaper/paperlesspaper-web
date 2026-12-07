@@ -173,6 +173,14 @@ const ImageEditor = React.forwardRef<
   const store = useIntegrationForm({
     defaultValues: { kind: "image", meta: initialState?.meta },
   });
+  const suppressDirtyRef = React.useRef(true);
+  const markCanvasEdited = () => {
+    if (suppressDirtyRef.current) return;
+    store.form.setValue("dataEditable", `__dirty__${Date.now()}`, {
+      shouldDirty: true,
+    });
+  };
+
   const [sourceLoaded, setSourceLoaded] = React.useState(
     !image && !initialState
   );
@@ -393,6 +401,8 @@ const ImageEditor = React.forwardRef<
     <ImageEditorContext.Provider
       value={{
         fabricRef,
+        markCanvasEdited,
+        suppressDirtyRef,
         lastColor,
         setLastColor,
         brushWidth,
