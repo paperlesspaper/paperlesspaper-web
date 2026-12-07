@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { Canvas, FabricObject } from "fabric/es";
 import classnames from "classnames";
 import DeleteCurrent from "./DeleteCurrent";
 import DownloadImage from "./DownloadImage";
@@ -6,12 +7,61 @@ import styles from "./activeObject.module.scss";
 import EditorButton from "./EditorButton";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faArrowUp,
-  faArrowDown,
+  faBringForward,
+  faSendBackward,
   faRotate,
 } from "@fortawesome/pro-solid-svg-icons";
 import { Trans } from "react-i18next";
 import { useImageEditorContext } from "./ImageEditor";
+
+function LayerButtons({
+  canvas,
+  object,
+}: {
+  canvas: Canvas;
+  object: FabricObject;
+}) {
+  const { markCanvasEdited } = useImageEditorContext();
+  const [, refresh] = React.useReducer((revision: number) => revision + 1, 0);
+  useEffect(() => {
+    const added = canvas.on("object:added", refresh);
+    const removed = canvas.on("object:removed", refresh);
+    return () => {
+      added();
+      removed();
+    };
+  }, [canvas]);
+
+  const objects = canvas.getObjects();
+  const index = objects.indexOf(object);
+  if (index < 0 || objects.length < 2) return null;
+
+  const move = (forward: boolean) => {
+    const moved = forward
+      ? canvas.bringObjectForward(object)
+      : canvas.sendObjectBackwards(object);
+    if (!moved) return;
+    markCanvasEdited();
+    refresh();
+  };
+
+  return (
+    <>
+      <EditorButton
+        text={<Trans>Layer up</Trans>}
+        icon={<FontAwesomeIcon icon={faBringForward} />}
+        disabled={index === objects.length - 1}
+        onClick={() => move(true)}
+      />
+      <EditorButton
+        text={<Trans>Layer down</Trans>}
+        icon={<FontAwesomeIcon icon={faSendBackward} />}
+        disabled={index === 0}
+        onClick={() => move(false)}
+      />
+    </>
+  );
+}
 
 export default function ActiveObject({ children, type }: any) {
   const { imageEditorTools, fabricRef }: any = useImageEditorContext();
@@ -42,21 +92,6 @@ export default function ActiveObject({ children, type }: any) {
     };
   }, [updateScrollState]);
 
-  const bringForward = () => {
-    fabricRef.current.getActiveObjects().forEach((o) => {
-      console.log("bring forward", o);
-      fabricRef.current.bringObjectForward(o);
-    });
-    fabricRef.current.renderAll();
-  };
-
-  const sendBackwards = () => {
-    fabricRef.current.getActiveObjects().forEach((o) => {
-      fabricRef.current.sendObjectBackwards(o);
-    });
-    fabricRef.current.renderAll();
-  };
-
   if (imageEditorTools.activeObject?.type === type)
     return (
       <div
@@ -73,24 +108,14 @@ export default function ActiveObject({ children, type }: any) {
           text={<Trans>Rotate</Trans>}
           icon={<FontAwesomeIcon icon={faRotate} />}
         />
-        {children}
-        {imageEditorTools.activeObject?.type && (
-          <>
-            <EditorButton
-              onClick={bringForward}
-              kind="secondary"
-              text={<Trans>Forward</Trans>}
-              icon={<FontAwesomeIcon icon={faArrowUp} />}
-            />
-            <EditorButton
-              onClick={sendBackwards}
-              kind="secondary"
-              text={<Trans>Backward</Trans>}
-              icon={<FontAwesomeIcon icon={faArrowDown} />}
-            />
-            <DeleteCurrent />
-          </>
+        {imageEditorTools.activeObject && (
+          <LayerButtons
+            canvas={fabricRef.current}
+            object={imageEditorTools.activeObject}
+          />
         )}
+        {children}
+        {imageEditorTools.activeObject?.type && <DeleteCurrent />}
         <DownloadImage />
       </div>
     );

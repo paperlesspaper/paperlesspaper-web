@@ -21,6 +21,10 @@
       font-size: 1.2em;
     }
 
+    &:disabled {
+      opacity: 0.45;
+    }
+
     &:focus,
     &:hover {
       outline: none;
