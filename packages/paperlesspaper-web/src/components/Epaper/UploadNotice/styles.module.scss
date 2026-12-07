@@ -4,9 +4,11 @@
   position: relative;
   flex-shrink: 0;
   margin-bottom: 1rem;
-  :global(.wfp--callout) {
-    margin: 0;
-    padding-right: 3rem;
+  @include breakpoint-down(lg) {
+    :global(.wfp--block-notification) {
+      border-radius: 0;
+      border-left-width: 0 !important;
+    }
   }
   p {
     margin: 0.4rem 0 0;
