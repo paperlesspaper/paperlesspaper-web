@@ -432,7 +432,18 @@ test.describe("Paper lifecycle", () => {
       expect(exported?.previewImage).toBeTruthy();
       const originalPng = exported!.previewImage!;
       expect([originalPng.readUInt32BE(16), originalPng.readUInt32BE(20)]).toEqual(dimensions);
-      expect(JSON.parse(exported!.editableJson!).objects).toHaveLength(1);
+      const { objects } = JSON.parse(exported!.editableJson!);
+      expect(objects).toHaveLength(1);
+      const photo = objects[0];
+      expect(photo).toMatchObject({
+        originX: "center",
+        originY: "center",
+        left: dimensions[0] / 2,
+        top: dimensions[1] / 2,
+      });
+      const coverScale = Math.max(dimensions[0] / photo.width, dimensions[1] / photo.height);
+      expect(photo.scaleX).toBeCloseTo(coverScale, 2);
+      expect(photo.scaleY).toBeCloseTo(coverScale, 2);
       const saved = await apiJson<PaperResponse>(page, request, `/papers/${createdPaperId}`);
       expect(saved.meta?.orientation).toBe(orientation);
     });

@@ -400,10 +400,6 @@ export default function imageEditorTools({
         scaleX: scale,
         scaleY: scale,
       });
-    } else if (firstPhoto) {
-      img.scale(Math.min(canvasSize.width / img.width, canvasSize.height / img.height));
-    } else if (uploadedPhoto) {
-      img.scaleToWidth(canvasSize.width);
     } else if (width) {
       img.scaleToWidth(width);
     }
@@ -461,6 +457,7 @@ export default function imageEditorTools({
         url: source.fullUrl,
         ...source,
         uploadedPhoto: true,
+        fit: "cover",
       });
     };
     setIsLoadingImageData(true);
