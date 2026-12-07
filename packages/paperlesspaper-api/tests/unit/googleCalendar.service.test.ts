@@ -37,6 +37,7 @@ vi.mock("googleapis", () => ({
   google: googleApisMock.google,
 }));
 
+import { MAX_RENDER_REQUEST_BYTES, parseRenderRequest } from "../../src/render/renderProtocol";
 import { getCalendarEvents, updateGoogleCalendarEvents } from "../../src/papers/googleCalendar.service";
 
 describe("googleCalendar.service", () => {
@@ -64,6 +65,124 @@ describe("googleCalendar.service", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  function calendarPaper(kind = "google-calendar") {
+    return {
+      kind,
+      meta: {
+        selectedCalendars: { primary: true },
+        googleCalendar: { access_token: "access", refresh_token: "refresh" },
+      },
+      save: vi.fn(),
+    };
+  }
+
+  it("retries the same list page after a quota 403 without changing the saved connection", async () => {
+    const paper = calendarPaper();
+    googleApisMock.calendarListList
+      .mockResolvedValueOnce({ data: { items: [{ id: "one" }], nextPageToken: "second" } })
+      .mockRejectedValueOnce({ response: { status: 403, data: { error: {
+        errors: [{ reason: "userRateLimitExceeded" }],
+      } } } })
+      .mockResolvedValueOnce({ data: { items: [{ id: "two" }] } });
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    const result = getCalendarEvents(paper);
+    await vi.runAllTimersAsync();
+    expect((await result).calendars.map((entry: { id: string }) => entry.id)).toEqual(["one", "two"]);
+    expect(googleApisMock.calendarListList.mock.calls.map(([args]) => args.pageToken)).toEqual([undefined, "second", "second"]);
+    expect(paper.save).not.toHaveBeenCalled();
+    expect(paper.meta.googleCalendar).toEqual({ access_token: "access", refresh_token: "refresh" });
+  });
+
+  it("preserves credentials after exhausting rate-limit retries and clears them for a missing scope", async () => {
+    const paper = calendarPaper();
+    const quota = { code: 403, errors: [{ reason: "rateLimitExceeded" }] };
+    googleApisMock.calendarListList.mockRejectedValue(quota);
+    const rejected = expect(getCalendarEvents(paper)).rejects.toBe(quota);
+    await vi.runAllTimersAsync();
+    await rejected;
+    expect(googleApisMock.calendarListList).toHaveBeenCalledTimes(3);
+    expect(paper.save).not.toHaveBeenCalled();
+    expect(paper.meta.googleCalendar.refresh_token).toBe("refresh");
+
+    googleApisMock.calendarListList.mockRejectedValue({ code: 403, errors: [{ reason: "insufficientPermissions" }] });
+    await expect(getCalendarEvents(paper)).resolves.toMatchObject({ error: "insufficient-permission" });
+    expect(paper.meta.googleCalendar.refresh_token).toBeUndefined();
+    expect(paper.save).toHaveBeenCalledOnce();
+  });
+
+  it("retains the first legacy event page when a later page fails", async () => {
+    const event = { summary: "Appointment", start: { date: "2026-06-08" } };
+    googleApisMock.eventsList.mockImplementation(async ({ pageToken }) => {
+      if (pageToken) throw new Error("Service unavailable");
+      return { data: { items: [event], nextPageToken: "second" } };
+    });
+    await expect(getCalendarEvents(calendarPaper())).resolves.toMatchObject({ events: [event] });
+    await expect(getCalendarEvents(calendarPaper(), { failOnError: true })).rejects.toThrow("could not be loaded");
+  });
+
+  it("renders readable selections even when a removed calendar is still selected", async () => {
+    const paper = calendarPaper("plugin");
+    Object.assign(paper.meta.selectedCalendars, { missing: true, unlisted: true });
+    googleApisMock.eventsList.mockImplementation(async ({ calendarId }) => {
+      if (calendarId === "missing") throw { response: { status: 404 } };
+      return { data: { items: [{ id: calendarId, start: { date: "2026-06-08" } }] } };
+    });
+    for (const failOnError of [false, true]) {
+      const result = await getCalendarEvents(paper, { failOnError });
+      expect(result.error).toBeUndefined();
+      expect(result.events.map((event: { id: string }) => event.id)).toEqual(["primary", "unlisted"]);
+    }
+    googleApisMock.eventsList.mockRejectedValue({ response: { status: 503 } });
+    await expect(getCalendarEvents(paper, { failOnError: true })).rejects.toThrow("could not be loaded");
+  });
+
+  it("fits a busy year into the render request while retaining every event and its display dates", async () => {
+    const paper = calendarPaper("plugin");
+    Object.assign(paper.meta, {
+      pluginConfigUrl: "https://integrations.paperlesspaper.de/google-calendar/config.json",
+      pluginSettings: { view: "year", maxEvents: 50 },
+    });
+    const events = Array.from({ length: 4200 }, (_, i) => ({
+      summary: "Meeting " + i,
+      start: { date: i === 4199 ? "2026-12-31" : "2026-06-08" },
+      end: { date: i === 4199 ? "2027-01-01" : "2026-06-09" },
+      status: "confirmed",
+      description: "x".repeat(4096),
+    }));
+    expect(Buffer.byteLength(JSON.stringify(events))).toBeGreaterThan(MAX_RENDER_REQUEST_BYTES);
+    googleApisMock.eventsList.mockImplementation(async ({ pageToken, maxResults, fields }) => {
+      const offset = Number(pageToken || 0);
+      const page = events.slice(offset, offset + maxResults);
+      // Model Google's partial-response fields and pagination.
+      const keys = fields?.match(/items\(([^)]+)\)/)?.[1].split(",");
+      const items = keys ? page.map(event => Object.fromEntries(
+        Object.entries(event).filter(([key]) => keys.includes(key)),
+      )) : page;
+      const next = offset + page.length;
+      return { data: { items, nextPageToken: (!fields || fields.includes("nextPageToken")) && next < events.length ? String(next) : undefined } };
+    });
+
+    const calendarData = await getCalendarEvents(paper, { failOnError: true });
+    expect(calendarData.events).toHaveLength(events.length);
+    expect(calendarData.events.at(-1)).toEqual({
+      summary: "Meeting 4199", start: { date: "2026-12-31" }, end: { date: "2027-01-01" }, status: "confirmed",
+    });
+    const request = parseRenderRequest({ url: "https://example.com", paper: { kind: "plugin" }, data: { calendarData } });
+    expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThan(MAX_RENDER_REQUEST_BYTES);
+  });
+
+  it.each([
+    ["google-calendar", "year", "https://integrations.paperlesspaper.de/google-calendar/config.json"],
+    ["plugin", "agenda", "https://integrations.paperlesspaper.de/google-calendar/config.json"],
+    ["plugin", "year", "https://example.org/another-calendar/config.json"],
+  ])("retains full event details for %s / %s / %s", async (kind, view, pluginConfigUrl) => {
+    const paper = calendarPaper(kind);
+    Object.assign(paper.meta, { pluginConfigUrl, pluginSettings: { view } });
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    await getCalendarEvents(paper);
+    expect(googleApisMock.eventsList.mock.calls[0][0].fields).toBeUndefined();
   });
 
   it("fails layout renders on a missing connection or a failed selected calendar", async () => {

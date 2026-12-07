@@ -43,11 +43,12 @@ const buildDefaultCalendarSelection = (calendars?: any[]) => {
   }, {});
 };
 
-const hasSelectedCalendar = (selectedCalendars?: Record<string, unknown>) => {
-  return Object.values(selectedCalendars || {}).some((value) =>
-    Boolean(value),
-  );
-};
+// Legacy papers historically select every calendar when all checkboxes are off.
+function needsDefaultSelection(kind: string, selection: Record<string, unknown> = {}) {
+  return kind === "plugin"
+    ? Object.keys(selection).length === 0
+    : !Object.values(selection).some(Boolean);
+}
 
 const ModalComponent = ({
   settingsBasePath = "meta",
@@ -90,6 +91,15 @@ const ModalComponent = ({
       googleCalendarMeta?.refresh_token ||
       googleCalendarMeta?.serverAuthCode,
   );
+
+  const availableCalendars = watchAll.meta?.calendarData?.calendars;
+  const listedIds = new Set(availableCalendars?.map((calendar: { id: string }) => calendar.id));
+  const missingCalendars = Object.entries(watchAll.meta?.selectedCalendars || {})
+    .filter(([, selected]) => selected)
+    .map(([key]) => key.replaceAll("_%_", "."))
+    .filter(id => !listedIds.has(id))
+    .map(id => ({ id, summary: id }));
+  const calendarOptions = [...(availableCalendars || []), ...missingCalendars];
 
   return (
     <>
@@ -186,7 +196,7 @@ const ModalComponent = ({
         </>
       )}
 
-      {watchAll.meta?.calendarData?.calendars ? (
+      {availableCalendars || missingCalendars.length > 0 ? (
         <>
           {Boolean(calendarState?.isExistingPaper) && (
             <div className={styles.refreshRow}>
@@ -221,16 +231,13 @@ const ModalComponent = ({
               <Trans>Choose the calendars that should be displayed</Trans>
             }
           />
-          {watchAll.meta.calendarData.calendars.map(
-            (calendar: any, index: number) => {
-              const fieldName = `meta.selectedCalendars[${calendar.id?.replaceAll(
-                ".",
-                "_%_",
-              )}]`;
+          {calendarOptions.map(
+            (calendar: any) => {
+              const key = calendar.id.replaceAll(".", "_%_");
 
               return (
                 <Checkbox
-                  key={index}
+                  key={calendar.id}
                   labelText={
                     <>
                       {calendar.summary}
@@ -241,7 +248,11 @@ const ModalComponent = ({
                     </>
                   }
                   className={styles.input}
-                  {...form.register(fieldName)}
+                  checked={Boolean(watchAll.meta?.selectedCalendars?.[key])}
+                  onChange={event => form.setValue("meta.selectedCalendars", {
+                    ...form.getValues("meta.selectedCalendars"),
+                    [key]: event.target.checked,
+                  }, { shouldDirty: true })}
                 />
               );
             },
@@ -431,13 +442,12 @@ export default function GoogleCalendarDesign({
     let isCancelled = false;
     let previewRequest: any;
     const currentSelection = form.getValues("meta.selectedCalendars") || {};
-    const selectionPayload = hasSelectedCalendar(currentSelection)
-      ? currentSelection
-      : defaultSelectedCalendars;
+    const useDefaults = needsDefaultSelection(kind, currentSelection);
+    const selectionPayload = useDefaults ? defaultSelectedCalendars : currentSelection;
     const updateOptions = silentUpdateOptions;
 
     if (
-      !hasSelectedCalendar(currentSelection) &&
+      useDefaults &&
       Object.keys(selectionPayload).length > 0
     ) {
       form.setValue(
@@ -535,6 +545,7 @@ export default function GoogleCalendarDesign({
     hasCalendarCredentials,
     isExistingPaper,
     isGoogleCalendarEnabled,
+    kind,
     normalizedDayRange,
     normalizedMaxEvents,
     view,
@@ -550,10 +561,7 @@ export default function GoogleCalendarDesign({
       return;
     }
 
-    const selectionEntries = Object.entries(selectedCalendars || {});
-    const hasAnySelection = hasSelectedCalendar(selectedCalendars);
-
-    if (selectionEntries.length === 0 || !hasAnySelection) {
+    if (needsDefaultSelection(kind, selectedCalendars || {})) {
       if (Object.keys(defaultSelectedCalendars).length > 0) {
         form.setValue(
           "meta.selectedCalendars",
@@ -566,6 +574,7 @@ export default function GoogleCalendarDesign({
     availableCalendars,
     defaultSelectedCalendars,
     form,
+    kind,
     selectedCalendars,
     silentUpdateOptions,
   ]);

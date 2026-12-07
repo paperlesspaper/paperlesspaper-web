@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import moment from 'moment-timezone';
 import { google } from 'googleapis';
 import type { calendar_v3 } from 'googleapis';
+import { applicationsByKind } from '@paperlesspaper/helpers';
 import { isPast } from 'date-fns';
 
 type GenerateAuthTokenParams = {
@@ -131,21 +132,63 @@ const getEventStartTime = (event: calendar_v3.Schema$Event): number => {
   return startDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
 };
 
-const isInsufficientPermissionError = (error: unknown): boolean => {
-  const statusCode = (error as any)?.code ?? (error as any)?.response?.status;
-  const reason = (error as any)?.errors?.[0]?.reason || (error as any)?.response?.data?.error?.status;
-  const message = ((error as Error)?.message || '').toLowerCase();
-
-  if (statusCode === 403) {
-    return true;
-  }
-
-  if (typeof reason === 'string' && reason.toLowerCase().includes('insufficient')) {
-    return true;
-  }
-
-  return message.includes('insufficient permission');
+type CalendarApiError = {
+  code?: number | string;
+  errors?: { reason?: string }[];
+  message?: string;
+  response?: {
+    status?: number;
+    data?: { error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] } };
+  };
 };
+
+function googleErrorStatus(error: CalendarApiError) {
+  return Number(error?.response?.status ?? error?.code);
+}
+
+function googleErrorReasons(error: CalendarApiError) {
+  const body = error?.response?.data?.error;
+  return [...(error?.errors || []), ...(body?.errors || []), ...(body?.details || [])]
+    .map(detail => detail.reason);
+}
+
+function isInsufficientPermissionError(error: CalendarApiError) {
+  const reasons = googleErrorReasons(error);
+  return googleErrorStatus(error) === 403 && (
+    reasons.includes('insufficientPermissions') || reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+    /insufficient (?:authentication scopes|permissions)/i.test(error.message || '')
+  );
+}
+
+// The Google client retries 429 and server errors. Calendar can also signal
+// short-lived rate limits with a 403, which requires inspecting the reason.
+async function readCalendarPage<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const apiError = error as CalendarApiError;
+      const rateLimited = googleErrorStatus(apiError) === 403 && googleErrorReasons(apiError)
+        .some(reason => reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded');
+      if (!rateLimited || attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 500));
+    }
+  }
+}
+
+function isBuiltinCalendarYear(paper: any) {
+  if (paper.kind !== 'plugin' || String(getCalendarSetting(paper, 'view')).trim().toLowerCase() !== 'year') return false;
+  const meta = paper.meta;
+  const configUrl = meta.pluginConfigUrl || meta.pluginManifest?.configUrl || meta.pluginManifest?.url || meta.url;
+  const renderPage = meta.pluginRenderPage || meta.pluginManifest?.renderPage || './render.html';
+  try {
+    const url = new URL(renderPage, configUrl);
+    const builtin = new URL('render.html', applicationsByKind('google-calendar-new').pluginConfigUrl);
+    return url.origin === builtin.origin && url.pathname === builtin.pathname;
+  } catch {
+    return false;
+  }
+}
 
 export async function generateAuthToken(params: GenerateAuthTokenParams): Promise<GenerateAuthTokenResult> {
   const { code, refreshToken, redirectUri = DEFAULT_GOOGLE_REDIRECT_URI } = params || {};
@@ -338,12 +381,14 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
   try {
     let pageToken: string | undefined;
     do {
-      const { data }: { data: calendar_v3.Schema$CalendarList } = await calendar.calendarList.list({ pageToken });
+      const { data }: { data: calendar_v3.Schema$CalendarList } = await readCalendarPage(
+        () => calendar.calendarList.list({ pageToken }),
+      );
       calendars.push(...(data.items || []));
       pageToken = data.nextPageToken || undefined;
     } while (pageToken);
   } catch (error) {
-    if (isInsufficientPermissionError(error)) {
+    if (isInsufficientPermissionError(error as CalendarApiError)) {
       console.error('Google Calendar insufficient permission when listing calendars.', error);
       await updateGoogleCalendarMeta({
         access_token: undefined,
@@ -369,6 +414,9 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
   const safeMaxEvents = Number.isFinite(configuredMaxEvents) ? Math.round(configuredMaxEvents) : DEFAULT_MAX_EVENTS;
   const clampedMaxEvents = Math.max(1, Math.min(MAX_EVENTS_LIMIT, safeMaxEvents));
 
+  // The built-in year grid uses dates for markers/counts and the optional day
+  // summary uses event titles. Other renderers may consume the full record.
+  const yearFields = isBuiltinCalendarYear(paper) ? 'nextPageToken,items(status,start,end,summary)' : undefined;
   const selectedCalendars = paper.meta?.selectedCalendars || {};
 
   const eventPromises = Object.entries(selectedCalendars)
@@ -378,23 +426,25 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
 
       // Google matches all-day dates in the source calendar's timezone. Include
       // both sets of midnights, then discard any events outside the display range.
-      const sourceZone = isPlugin && calendars.find(entry => entry.id === calendarId)?.timeZone;
+      const calendarEntry = calendars.find(entry => entry.id === calendarId);
+      const sourceZone = isPlugin && calendarEntry?.timeZone;
       const startKey = start.format('YYYY-MM-DD');
       const endKey = end.format('YYYY-MM-DD');
       const useSourceZone = typeof sourceZone === 'string' && moment.tz.zone(sourceZone);
       const timeMin = useSourceZone ? moment.min(start, moment.tz(startKey, sourceZone)) : start;
       const timeMax = useSourceZone ? moment.max(end, moment.tz(endKey, sourceZone)) : end;
 
+      const items: calendar_v3.Schema$Event[] = [];
+      let pageToken: string | undefined;
       try {
-        const items: calendar_v3.Schema$Event[] = [];
-        let pageToken: string | undefined;
         do {
-          const { data }: { data: calendar_v3.Schema$Events } = await calendar.events.list({
+          const { data }: { data: calendar_v3.Schema$Events } = await readCalendarPage(() => calendar.events.list({
             calendarId, timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), pageToken,
+            fields: yearFields,
             maxResults: isPlugin ? 250 : clampedMaxEvents,
             singleEvents: true,
             orderBy: 'startTime',
-          });
+          }));
           items.push(...(data.items || []));
           pageToken = data.nextPageToken || undefined;
         } while (pageToken && (isPlugin || items.length < clampedMaxEvents));
@@ -405,9 +455,12 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
           const endsAt = safeDateFromValue(event.end?.dateTime || undefined);
           return startsAt && startsAt.getTime() < end.valueOf() && (endsAt ?? startsAt).getTime() > start.valueOf();
         });
-      } catch {
+      } catch (error) {
+        // A saved calendar can disappear from the list yet remain readable by
+        // ID. Skip it only after Google also confirms it is missing.
+        if (isPlugin && !calendarEntry && !pageToken && googleErrorStatus(error as CalendarApiError) === 404) return [];
         if (failOnError) throw new Error("Google Calendar events could not be loaded");
-        return null;
+        return isPlugin ? null : items;
       }
     });
 
