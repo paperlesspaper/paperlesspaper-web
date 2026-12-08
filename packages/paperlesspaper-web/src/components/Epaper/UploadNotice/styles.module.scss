@@ -12,35 +12,16 @@
     margin: 0.4rem 0 0;
     line-height: 1.6;
   }
+  @include breakpoint-up(lg) {
+    :global(.wfp--block-notification) {
+      padding-right: 2rem;
+    }
+    p {
+      max-width: 72ch;
+    }
+  }
   strong {
     font-weight: 600;
-  }
-}
-.disclosure {
-  padding-right: 2rem;
-  summary {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
-    font-weight: 600;
-    list-style: none;
-    &::-webkit-details-marker {
-      display: none;
-    }
-    &:focus-visible {
-      outline: 2px solid currentColor;
-      outline-offset: 2px;
-    }
-    svg {
-      width: 0.75em;
-    }
-  }
-  &[open] summary svg {
-    transform: rotate(180deg);
-  }
-  p {
-    max-width: 72ch;
   }
 }
 .close {

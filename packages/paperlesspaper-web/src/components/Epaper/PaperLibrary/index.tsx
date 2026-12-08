@@ -1206,7 +1206,7 @@ export default function PaperLibrary() {
             )}
           </div>
         </div>
-        {isDesktop && <UploadNotice collapsible />}
+        {isDesktop && <UploadNotice />}
         {!entries.length ? (
           <Empty
             title={<Trans>No pictures yet</Trans>}
