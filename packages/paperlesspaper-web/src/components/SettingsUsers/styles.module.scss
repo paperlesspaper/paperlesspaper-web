@@ -36,14 +36,60 @@
   flex: 1;
 }
 
+.userRow:global(.wfp--item) {
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-areas:
+    "photo title"
+    "photo text"
+    "photo subcontent"
+    "photo hint";
+  grid-template-rows: repeat(4, auto);
+  align-content: center;
+
+  :global(.wfp--item__image) {
+    align-self: start;
+  }
+
+  :global(.wfp--item__title-wrapper) {
+    min-width: 0;
+    line-break: auto;
+    overflow-wrap: anywhere;
+  }
+
+  :global(.wfp--item__title) {
+    line-height: 1.28;
+  }
+
+  :global(.wfp--item__text) {
+    margin-top: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(.wfp--item__sub-content) {
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  :global(.wfp--item__hint) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-self: stretch;
+    gap: 4px 6px;
+    margin-top: 7px;
+    margin-left: -5px;
+    font-size: 0.85em;
+  }
+
+  :global(.wfp--tag) {
+    margin: 0;
+  }
+}
+
 .thisYou {
   color: $support-success-main;
   background: $support-success-background;
-}
-
-.pending {
-  color: $support-warning-main;
-  background: $support-warning-background;
 }
 
 .currentImage {

@@ -4,13 +4,21 @@
   position: relative;
   flex-shrink: 0;
   margin-bottom: 1rem;
-  :global(.wfp--callout) {
-    margin: 0;
-    padding-right: 3rem;
+  :global(.wfp--block-notification) {
+    border-radius: 0;
+    border-left-width: 0 !important;
   }
   p {
     margin: 0.4rem 0 0;
     line-height: 1.6;
+  }
+  @include breakpoint-up(lg) {
+    :global(.wfp--block-notification) {
+      padding-right: 2rem;
+    }
+    p {
+      max-width: 72ch;
+    }
   }
   strong {
     font-weight: 600;

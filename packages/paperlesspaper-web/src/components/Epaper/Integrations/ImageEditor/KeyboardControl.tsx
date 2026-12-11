@@ -192,35 +192,8 @@ export default function KeyboardControl() {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInput) return;
 
-      // Try to read clipboard items (for images)
-      if (e.clipboardData && e.clipboardData.items) {
-        let handled = false;
-        for (const item of e.clipboardData.items) {
-          if (item.type.startsWith("image/")) {
-            const blob = item.getAsFile();
-            if (blob) {
-              const url = URL.createObjectURL(blob);
-              fabric.Image.fromURL(url, (img: any) => {
-                if (!fabricRef?.current) return;
-                img.set({
-                  left: 100,
-                  top: 100,
-                  evented: true,
-                });
-                fabricRef.current.add(img);
-                fabricRef.current.setActiveObject(img);
-                fabricRef.current.requestRenderAll();
-              });
-              handled = true;
-              e.preventDefault();
-              break;
-            }
-          }
-        }
-        if (handled) return;
-      }
-
-      // fallback to text-based paste (object)
+      // Binary photos are handled by the active editor's file import.
+      if (Array.from(e.clipboardData?.items || []).some((item) => item.type.startsWith("image/"))) return;
       const text = e.clipboardData?.getData("text/plain");
       if (!text) return;
       let objData;

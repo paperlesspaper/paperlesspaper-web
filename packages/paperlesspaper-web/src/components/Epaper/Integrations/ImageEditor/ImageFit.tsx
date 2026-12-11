@@ -1,11 +1,13 @@
 import React from "react";
 import { Trans } from "react-i18next";
+import { centerPhoto } from "./photoPlacement";
 import EditorButton from "./EditorButton";
 import { useImageEditorContext } from "./ImageEditor";
 import styles from "./fontStyles.module.scss";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faDownLeftAndUpRightToCenter,
+  faCrosshairs,
   faMaximize,
   faPercent,
   faUpRightAndDownLeftFromCenter,
@@ -76,24 +78,14 @@ const getNaturalSize = (img: any) => {
 };
 
 export default function ImageFit() {
-  const { fabricRef, baseCanvasSizeRef, currentScaleRef }: any =
-    useImageEditorContext();
+  const { fabricRef, imageEditorTools }: any = useImageEditorContext();
 
   const applyFit = (mode: FitMode) => {
     const canvas = fabricRef?.current;
     if (!canvas) return;
 
-    const viewportScale = currentScaleRef?.current || 1;
-    const baseWidth = baseCanvasSizeRef?.current?.width;
-    const baseHeight = baseCanvasSizeRef?.current?.height;
-
-    // Objects live in the logical (unscaled) canvas coordinate space.
-    // The DOM canvas is resized and then a viewportTransform is applied.
-    // So we must compute in logical units for centering and scaling.
-    const canvasWidth =
-      baseWidth || (viewportScale ? canvas.getWidth() / viewportScale : 0);
-    const canvasHeight =
-      baseHeight || (viewportScale ? canvas.getHeight() / viewportScale : 0);
+    const { width: canvasWidth, height: canvasHeight } =
+      imageEditorTools.getCanvasSize();
 
     const activeObjects = canvas.getActiveObjects?.() || [];
     const targets = activeObjects.length
@@ -157,6 +149,7 @@ export default function ImageFit() {
       });
 
       img.setCoords();
+      canvas.fire("object:modified", { target: img, e: true });
     });
 
     canvas.renderAll();
@@ -191,14 +184,30 @@ export default function ImageFit() {
     </div>
   );
 
+  const center = () => {
+    const canvas = fabricRef.current;
+    const photo = canvas?.getActiveObject();
+    if (photo?.type !== "image") return;
+    centerPhoto(photo, imageEditorTools.getCanvasSize());
+    canvas.requestRenderAll();
+    canvas.fire("object:modified", { target: photo, e: true });
+  };
+
   return (
-    <EditorButton
-      id="imageFit"
-      kind="secondary"
-      text={<Trans>Size</Trans>}
-      icon={<FontAwesomeIcon icon={faMaximize} />}
-      modalComponent={ModalComponent}
-      modalKind="slider"
-    />
+    <>
+      <EditorButton
+        text={<Trans>Center photo</Trans>}
+        icon={<FontAwesomeIcon icon={faCrosshairs} />}
+        onClick={center}
+      />
+      <EditorButton
+        id="imageFit"
+        kind="secondary"
+        text={<Trans>Size</Trans>}
+        icon={<FontAwesomeIcon icon={faMaximize} />}
+        modalComponent={ModalComponent}
+        modalKind="slider"
+      />
+    </>
   );
 }

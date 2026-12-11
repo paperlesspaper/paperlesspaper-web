@@ -3,6 +3,8 @@ import { Trans } from "react-i18next";
 import IntegrationModal from "../IntegrationModal";
 import ImageEditorElements from "./ImageEditorElements";
 import Editor from "./Editor";
+import OrientationPrompt from "./OrientationPrompt";
+import type { Orientation } from "./useLastPhotoOrientation";
 import useIntegrationForm from "../useIntegrationForm";
 import useImageEditorTools from "./useImageEditorTools";
 import styles from "./editor.module.scss";
@@ -112,12 +114,13 @@ const ImageEditor = React.forwardRef<
     open?: boolean;
     inline?: boolean;
     image?: string;
+    initialOrientation?: Orientation;
     initialState?: ImageEditorState;
     onSourceReady?: (error?: Error) => void;
     onRequestCloseOverride?: (evt?: unknown, trigger?: string) => void;
   }
 >(function ImageEditor(
-  { open, inline, image, initialState, onSourceReady, onRequestCloseOverride },
+  { open, inline, image, initialOrientation, initialState, onSourceReady, onRequestCloseOverride },
   ref
 ) {
   const { shareTargetId } = useQs();
@@ -170,9 +173,18 @@ const ImageEditor = React.forwardRef<
 
   //const [isLoadingImageData, setIsLoadingImageData] = React.useState(false);
 
+  const [startingOrientation] = React.useState(initialOrientation);
   const store = useIntegrationForm({
-    defaultValues: { kind: "image", meta: initialState?.meta },
+    defaultValues: { kind: "image", meta: { orientation: startingOrientation, ...initialState?.meta } },
   });
+  const suppressDirtyRef = React.useRef(true);
+  const markCanvasEdited = () => {
+    if (suppressDirtyRef.current) return;
+    store.form.setValue("dataEditable", `__dirty__${Date.now()}`, {
+      shouldDirty: true,
+    });
+  };
+
   const [sourceLoaded, setSourceLoaded] = React.useState(
     !image && !initialState
   );
@@ -206,6 +218,7 @@ const ImageEditor = React.forwardRef<
   const colors = colorsSpectra6;
 
   const imageEditorTools = useImageEditorTools({
+    promptForOrientation: !image && store.urlId === "new",
     fabricRef,
     store,
     canvasRef,
@@ -393,6 +406,8 @@ const ImageEditor = React.forwardRef<
     <ImageEditorContext.Provider
       value={{
         fabricRef,
+        markCanvasEdited,
+        suppressDirtyRef,
         lastColor,
         setLastColor,
         brushWidth,
@@ -427,10 +442,10 @@ const ImageEditor = React.forwardRef<
         beforeFrameSelection={submitImage}
         openPreviewImage={imageEditorTools.openPreviewImage}
         isLoadingImageData={
-          store.isInitializingOrientation || imageEditorTools.isLoadingImageData
+          store.isInitializingOrientation || (imageEditorTools.isLoadingImageData && !imageEditorTools.orientationPrompt)
         }
         primaryButtonDisabled={
-          store.isInitializingOrientation || Boolean(imageEditorTools.imageLoadError)
+          store.isInitializingOrientation || Boolean(imageEditorTools.imageLoadError || imageEditorTools.orientationPrompt)
         }
         setIsLoadingImageData={imageEditorTools.setIsLoadingImageData}
         onRequestCloseOverride={onRequestCloseOverride}
@@ -449,6 +464,9 @@ const ImageEditor = React.forwardRef<
           />
         )}
       </IntegrationModal>
+      {imageEditorTools.orientationPrompt && (
+        <OrientationPrompt {...imageEditorTools.orientationPrompt} onChoose={imageEditorTools.chooseOrientation} />
+      )}
     </ImageEditorContext.Provider>
   );
 });

@@ -346,6 +346,7 @@ test.describe("Paper lifecycle", () => {
   let createdOrganizationId: string | undefined;
   let createdDeviceId: string | undefined;
   let createdPaperId: string | undefined;
+  const historyPaperIds: string[] = [];
 
   test.afterEach(async ({ page, request }) => {
     if (createdPaperId) {
@@ -356,6 +357,11 @@ test.describe("Paper lifecycle", () => {
       createdPaperId = undefined;
     }
 
+    for (const id of historyPaperIds.splice(0)) {
+      await apiJson(page, request, `/papers/${id}`, {
+        method: "DELETE", expectedStatus: [200, 404],
+      });
+    }
     if (createdDeviceId) {
       await apiJson(page, request, `/devices/${createdDeviceId}`, {
         method: "DELETE",
@@ -368,6 +374,264 @@ test.describe("Paper lifecycle", () => {
       await maybeDeleteOrganization(page, createdOrganizationId, request);
       createdOrganizationId = undefined;
     }
+  });
+
+  for (const orientation of ["landscape", "portrait"] as const) {
+    test(`uses the last photo orientation and saves the chosen ${orientation} canvas`, async ({
+      page, request,
+    }, testInfo) => {
+      test.setTimeout(120_000);
+      const organization = await createTemporaryOrganization(page);
+      createdOrganizationId = organization;
+      const { id: deviceId } = await createTemporaryTestDevice(page, request, organization);
+      createdDeviceId = deviceId;
+
+      for (const [kind, savedOrientation] of [["image", "landscape"], ["calendar", "portrait"]]) {
+        const paper = await apiJson<PaperResponse>(page, request, "/papers", {
+          method: "POST",
+          expectedStatus: 201,
+          data: { organization, deviceId, kind, meta: { orientation: savedOrientation } },
+        });
+        historyPaperIds.push(paper.id);
+      }
+      await openNewSingleImageEditor(page, organization, deviceId);
+
+      // Phone cameras often store landscape pixels with a portrait EXIF orientation.
+      await page.locator("#uploader").setInputFiles("tests/e2e/fixtures/portrait-phone.jpg");
+      const prompt = page.getByRole("dialog", { name: "Canvas orientation" });
+      await expect(prompt.getByText("This photo is portrait. Switch the canvas to portrait?")).toBeVisible();
+      const switchButton = prompt.getByRole("button", { name: "Switch to portrait" });
+      const keepButton = prompt.getByRole("button", { name: "Keep landscape" });
+      await expect(switchButton).toHaveClass(/\bwfp--btn--primary\b/);
+      await expect(keepButton).toHaveClass(/\bwfp--btn--secondary\b/);
+      await captureMilestone(page, testInfo, "01-orientation-choice.png");
+      const keep = orientation === "landscape";
+      await (keep ? keepButton : switchButton).click();
+      await expect(page.getByRole("button", { name: "Size" })).toBeVisible();
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await captureMilestone(page, testInfo, `02-${orientation}-canvas.png`);
+
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      const preview = page.getByRole("img", { name: "Preview for the e-paper display" });
+      await expect(preview).toBeVisible();
+      const dimensions = keep ? [800, 480] : [480, 800];
+      await expect.poll(() =>
+        preview.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
+      ).toEqual(dimensions);
+      await captureMilestone(page, testInfo, `03-${orientation}-preview.png`);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+
+      // Capture the real multipart export without delivering files to a physical frame.
+      let exported: CapturedImageUpload | undefined;
+      await page.route(/\/papers\/uploadSingleImage\//, async (route) => {
+        exported = await captureImageUpload(route.request());
+        createdPaperId = new URL(route.request().url()).pathname.split("/").pop();
+        await route.fulfill({ json: {} });
+      });
+      await sendImageEditorToFrame(page);
+      expect(exported?.previewImage).toBeTruthy();
+      const originalPng = exported!.previewImage!;
+      expect([originalPng.readUInt32BE(16), originalPng.readUInt32BE(20)]).toEqual(dimensions);
+      const { objects } = JSON.parse(exported!.editableJson!);
+      expect(objects).toHaveLength(1);
+      const photo = objects[0];
+      expect(photo).toMatchObject({
+        originX: "center",
+        originY: "center",
+        left: dimensions[0] / 2,
+        top: dimensions[1] / 2,
+      });
+      const coverScale = Math.max(dimensions[0] / photo.width, dimensions[1] / photo.height);
+      expect(photo.scaleX).toBeCloseTo(coverScale, 2);
+      expect(photo.scaleY).toBeCloseTo(coverScale, 2);
+      const saved = await apiJson<PaperResponse>(page, request, `/papers/${createdPaperId}`);
+      expect(saved.meta?.orientation).toBe(orientation);
+    });
+  }
+
+  test("centers and resets a photo and reopens its saved layer order", async ({
+    page,
+    request,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 402, height: 874 });
+    const organization = await createTemporaryOrganization(page);
+    createdOrganizationId = organization;
+    const { id: device } = await createTemporaryTestDevice(
+      page,
+      request,
+      organization,
+    );
+    createdDeviceId = device;
+
+    // Exercise the German controls without changing the test account's language.
+    await page.route("**/accounts/current", async (route) => {
+      const response = await route.fetch();
+      const account = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...account,
+          app_metadata: { ...account.app_metadata, language: "de" },
+        },
+      });
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const expectSingleLineLabel = async (name: string) => {
+      const fits = await button(name)
+        .getByText(name, { exact: true })
+        .evaluate((label) => {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return (
+            range.getClientRects().length === 1 &&
+            range.getBoundingClientRect().width <=
+              label.closest("button")!.clientWidth
+          );
+        });
+      expect(fits, name).toBe(true);
+    };
+    const screenshot = (name: string) => captureMilestone(page, testInfo, name);
+    const editorPath = `/${organization}/library/device/${device}`;
+    await page.goto(`${editorPath}/new/image?frameKind=${testDeviceKind}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "de");
+    await page
+      .locator("#uploader")
+      .setInputFiles("tests/e2e/fixtures/portrait-phone.jpg");
+    await expect(button("Zentrieren")).toBeVisible();
+    await expect(button("Ebene vor")).toHaveCount(0);
+    await expect(button("Ebene zurück")).toHaveCount(0);
+
+    const photoCanvas = page.locator("canvas.lower-canvas");
+    // Compare the rendered photo in logical proportions across viewport resizes.
+    const pixels = () =>
+      photoCanvas.evaluate((canvas: HTMLCanvasElement) => {
+        const sample = document.createElement("canvas");
+        sample.width = 48;
+        sample.height = 80;
+        const ctx = sample.getContext("2d")!;
+        ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+        return Array.from(
+          ctx.getImageData(0, 0, sample.width, sample.height).data,
+        );
+      });
+    const differenceFrom = async (before: number[]) => {
+      const after = await pixels();
+      return (
+        after.reduce(
+          (sum, value, index) => sum + Math.abs(value - before[index]),
+          0,
+        ) / after.length
+      );
+    };
+    await screenshot("01-photo.png");
+    const original = await pixels();
+    await expectSingleLineLabel("Zentrieren");
+    await expectSingleLineLabel("Bild-Reset");
+
+    await button("Größe").click();
+    await button("50 %").click();
+    await button("Belichtung").click();
+    const beforeExposure = await pixels();
+    await setValueChanger(page, "Belichtung", "0.35", "+0.35");
+    await expect.poll(() => differenceFrom(beforeExposure)).toBeGreaterThan(1);
+    const centeredWithEdits = await pixels();
+    const surface = page.locator("canvas.upper-canvas");
+    const box = (await surface.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await button("Zentrieren").scrollIntoViewIfNeeded();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 45, y + 50, { steps: 8 });
+    await page.mouse.up();
+    await screenshot("02-moved.png");
+    expect(await differenceFrom(centeredWithEdits)).toBeGreaterThan(5);
+    await button("Zentrieren").click();
+    await expect.poll(() => differenceFrom(centeredWithEdits)).toBeLessThan(1);
+    await screenshot("03-centered.png");
+    expect(await differenceFrom(original)).toBeGreaterThan(5);
+    await button("Bild-Reset").click();
+    await expect.poll(() => differenceFrom(original)).toBeLessThan(1);
+    await screenshot("04-reset.png");
+
+    await button("Fertig").click();
+    await button("Text").click();
+    await expect(button("Ebene vor")).toBeDisabled();
+    await expect(button("Ebene zurück")).toBeEnabled();
+    await expectSingleLineLabel("Ebene vor");
+    await expectSingleLineLabel("Ebene zurück");
+    await screenshot("05-text-in-front.png");
+    const front = await pixels();
+    await button("Ebene zurück").click();
+    await expect(button("Ebene zurück")).toBeDisabled();
+    await expect(button("Ebene vor")).toBeEnabled();
+    await expect.poll(() => differenceFrom(front)).toBeGreaterThan(0.01);
+    await screenshot("06-text-behind.png");
+    await button("Ebene vor").click();
+    await expect(button("Ebene vor")).toBeDisabled();
+    await expect.poll(() => differenceFrom(front)).toBeLessThan(0.01);
+    await button("Ebene zurück").click();
+
+    // Feed the actual multipart editable export back through the editor's load endpoint.
+    let editable: string | undefined;
+    await page.route(/\/papers\/uploadSingleImage\//, async (route) => {
+      editable = (await captureImageUpload(route.request())).editableJson;
+      createdPaperId = new URL(route.request().url()).pathname.split("/").pop();
+      await route.fulfill({ json: {} });
+    });
+    await button("Fertig").click();
+    await button("Weiter").click();
+    await Promise.all([
+      page.waitForResponse(
+        (response) => response.url().includes("/papers/uploadSingleImage/") &&
+          response.request().method() === "POST",
+        { timeout: 120_000 },
+      ),
+      button("Senden").click(),
+    ]);
+    expect(editable).toBeTruthy();
+    const objects = JSON.parse(editable!).objects;
+    expect(
+      objects.map((object: { type: string }) => object.type.toLowerCase()),
+    ).toEqual(["textbox", "image"]);
+    expect(objects[1].memoInitialDisplayWidth).toBeGreaterThan(0);
+
+    await page.route(`**/papers/image/${createdPaperId}`, async (route) => {
+      if (route.request().postDataJSON().kind !== "editable.json")
+        return route.continue();
+      await route.fulfill({ contentType: "application/json", body: editable });
+    });
+    await page.goto(
+      `${editorPath}/${createdPaperId}?frameKind=${testDeviceKind}`,
+    );
+    await expect(button("Text")).toBeVisible();
+    await surface.click();
+    await expect(button("Bild-Reset")).toBeVisible();
+    await expect(button("Ebene vor")).toBeDisabled();
+    await screenshot("07-reopened.png");
+    await button("Ebene zurück").click();
+    await expect(button("Ebene vor")).toBeEnabled();
+    await screenshot("08-text-restored.png");
+    await button("Fertig").click();
+    await surface.click();
+    await expect(button("Bild-Reset")).toHaveCount(0);
+    await expect(button("Ebene vor")).toBeDisabled();
+
+    // Reordering was the only edit after reopening. Closing must warn about it.
+    const [message] = await Promise.all([
+      page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+        await dialog.dismiss();
+        return dialog.message();
+      }),
+      page
+        .getByRole("dialog")
+        .filter({ has: surface })
+        .locator(".wfp--modal-close")
+        .click(),
+    ]);
+    expect(message).toContain("ohne zu speichern");
   });
 
   test("adds, updates, and deletes a paper in the single image editor", async ({
@@ -688,10 +952,8 @@ test.describe("Paper lifecycle", () => {
     });
 
     await page.getByRole("button", { name: "Rectangle" }).click();
-    await expect(page.getByRole("button", { name: "Forward" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Layer up" })).toHaveCount(0);
     await page.getByRole("button", { name: "Color" }).click();
-    await page.getByRole("button", { name: "Backward" }).click();
-    await page.getByRole("button", { name: "Forward" }).click();
     await captureMilestone(
       page,
       testInfo,

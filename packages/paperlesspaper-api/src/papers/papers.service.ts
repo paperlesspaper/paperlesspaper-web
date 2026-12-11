@@ -21,6 +21,7 @@ import type { PuppeteerRenderDiagnostics } from "../render/render.service";
 import type { EpdOptimizeMetaSettings } from "../render/epdOptimizeMeta";
 import { applications, applicationsByKind } from "@paperlesspaper/helpers";
 import googleCalendar from "./googleCalendar.service";
+import { pluginRenderMeta } from "./pluginRenderMeta.js";
 import qs from "qs";
 import fs from "fs";
 import path from "path";
@@ -386,18 +387,19 @@ const updateById = async (
   return paper;
 };
 
-/**
- * Delete paper by id
- * @param {ObjectId} userId
- * @returns {Promise<Paper>}
- */
-const deleteById = async (userId: ObjectId): Promise<Paper> => {
-  const user = await getById(userId);
-  if (!user) {
+const deleteById = async (paperId: ObjectId): Promise<Paper> => {
+  const paper = await getById(paperId);
+  if (!paper) {
     throw new ApiError(httpStatus.NOT_FOUND, "Paper not found");
   }
-  await user.deleteOne();
-  return user;
+
+  const selectionPath = `meta.selectedPapers.${paper._id}`;
+  await Paper.updateMany(
+    { kind: "slides", [selectionPath]: { $exists: true } },
+    { $unset: { [selectionPath]: "" } },
+  );
+  await paper.deleteOne();
+  return paper;
 };
 
 const resolveLayout = async (paper: any) =>
@@ -425,7 +427,7 @@ const resolveLayout = async (paper: any) =>
           ),
           payload: {
             settings: meta.pluginSettings || {},
-            meta: { language: meta.language, pluginSettings: meta.pluginSettings || {} },
+            meta: pluginRenderMeta(meta),
             nativeSettings: {
               color: meta.color,
               orientation: meta.orientation,
@@ -540,7 +542,7 @@ const uploadSingleImageFromWebsite = async ({
       (paper.kind === "layout" ? {} : paper.meta?.pluginSettings) || {},
     );
     const calendarData = googleCalendar.paperRequiresGoogleCalendar(paper)
-      ? await googleCalendar.getCalendarEvents(paper)
+      ? await googleCalendar.getCalendarEvents(paper, { failOnError: true })
       : undefined;
     pipelineTimings.integrationPreparationMs =
       Date.now() - integrationPreparationStartedAt;
@@ -553,7 +555,7 @@ const uploadSingleImageFromWebsite = async ({
       ...(paper.kind === "layout" ? await resolveLayout(paper) : {}),
       integrationContent,
       calendarData,
-      meta: { language: paper.meta?.language },
+      meta: pluginRenderMeta(paper.meta),
       settings: paper.meta?.pluginSettings || {},
       nativeSettings: {
         color:
@@ -590,7 +592,7 @@ const uploadSingleImageFromWebsite = async ({
         orientation: paper.meta?.orientation,
         scroll: paper.kind === "layout" ? undefined : paper.meta?.scroll,
         css: paper.kind === "layout" ? undefined : paper.meta?.css,
-        paper: paper,
+        paper: { kind: paper.kind },
         data: payload,
         kind: device?.kind,
         timezone: paper.meta?.pluginManifest?.timezone,
@@ -747,8 +749,8 @@ const uploadSingleImageFromWebsite = async ({
       orientation: paper.meta?.orientation,
       scroll: paper.meta?.scroll,
       css: paper.meta?.css,
-      data: data,
-      paper: paper,
+      data,
+      paper: paper.kind === "google-calendar" ? { kind: paper.kind, meta: selectedMeta } : paper,
       kind: device?.kind,
       timezone: paper.meta?.timezone,
     });
@@ -1538,6 +1540,7 @@ const updateNextSlide = async (
 export default {
   resolveLayout,
   createPaper,
+  sanitizeSelectedPapers,
   getById,
   getByIds,
   queryPapersByDevice,

@@ -5,6 +5,8 @@ import {
 } from "./utils/app";
 import { apiJson } from "./utils/api";
 import { testPngDataUrl } from "./utils/imageFixture";
+import { readFile } from "node:fs/promises";
+import { captureMilestone } from "./utils/screenshots";
 
 type DeviceResponse = {
   id: string;
@@ -128,8 +130,15 @@ async function expectImageOnEditorCanvas(page: Page) {
 test.describe("Native share target handoff", () => {
   let createdOrganizationId: string | undefined;
   let createdDeviceId: string | undefined;
+  let historyPaperId: string | undefined;
 
   test.afterEach(async ({ page, request }) => {
+    if (historyPaperId) {
+      await apiJson(page, request, `/papers/${historyPaperId}`, {
+        method: "DELETE", expectedStatus: [200, 404],
+      });
+      historyPaperId = undefined;
+    }
     if (createdDeviceId) {
       await apiJson(page, request, `/devices/${createdDeviceId}`, {
         method: "DELETE",
@@ -181,7 +190,7 @@ test.describe("Native share target handoff", () => {
   test("routes multiple shared images to the multi image upload editor", async ({
     page,
     request,
-  }) => {
+  }, testInfo) => {
     createdOrganizationId = await createTemporaryOrganization(page);
     const device = await createTemporaryEpaperDevice(
       page,
@@ -190,6 +199,13 @@ test.describe("Native share target handoff", () => {
     );
     createdDeviceId = device.id;
 
+    const historyPhoto = await apiJson<{ id: string }>(page, request, "/papers", {
+      method: "POST",
+      expectedStatus: 201,
+      data: { organization: createdOrganizationId, deviceId: device.id, kind: "image", meta: { orientation: "landscape" } },
+    });
+    historyPaperId = historyPhoto.id;
+    const portrait = await readFile("tests/e2e/fixtures/portrait-phone.jpg");
     await openShareTarget(page, "multi-image-share", [
       {
         uri: testPngDataUrl,
@@ -197,9 +213,9 @@ test.describe("Native share target handoff", () => {
         mimeType: "image/png",
       },
       {
-        uri: testPngDataUrl,
-        name: "shared-two.png",
-        mimeType: "image/png",
+        uri: `data:image/jpeg;base64,${portrait.toString("base64")}`,
+        name: "shared-two.jpg",
+        mimeType: "image/jpeg",
       },
     ]);
     await chooseShareTargetDestination(
@@ -214,5 +230,11 @@ test.describe("Native share target handoff", () => {
       ),
       { timeout: 30_000 },
     );
+    const prompt = page.getByRole("dialog", { name: "Canvas orientation" });
+    await expect(prompt).toContainText("Switch the canvas for this batch?");
+    await captureMilestone(page, testInfo, "batch-orientation-choice.png");
+    await prompt.getByRole("button", { name: "Keep landscape" }).click();
+    await expect(page.getByRole("button", { name: "2. shared-two.jpg" })).toBeVisible();
+    await expect(prompt).toHaveCount(0);
   });
 });

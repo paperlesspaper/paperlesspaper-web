@@ -1,3 +1,4 @@
+import { isBuiltinGoogleCalendar, paperRequiresGoogleCalendar } from "@paperlesspaper/helpers";
 import { faGlobe } from "@fortawesome/pro-regular-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Checkbox, Input, NumberInput } from "@progressiveui/react";
@@ -17,7 +18,6 @@ const DEFAULT_DAY_RANGE = 3;
 const DEFAULT_HIGHLIGHT_SCALE = 1.35;
 const DEFAULT_MAX_EVENTS = 50;
 const CALENDAR_PREVIEW_DEBOUNCE_MS = 350;
-const GOOGLE_CALENDAR_PERMISSION = "googleCalendar";
 
 type GoogleCalendarDesignProps = {
   id?: string;
@@ -43,11 +43,12 @@ const buildDefaultCalendarSelection = (calendars?: any[]) => {
   }, {});
 };
 
-const hasSelectedCalendar = (selectedCalendars?: Record<string, unknown>) => {
-  return Object.values(selectedCalendars || {}).some((value) =>
-    Boolean(value),
-  );
-};
+// Legacy papers historically select every calendar when all checkboxes are off.
+function needsDefaultSelection(kind: string, selection: Record<string, unknown> = {}) {
+  return kind === "plugin"
+    ? Object.keys(selection).length === 0
+    : !Object.values(selection).some(Boolean);
+}
 
 const ModalComponent = ({
   settingsBasePath = "meta",
@@ -90,6 +91,15 @@ const ModalComponent = ({
       googleCalendarMeta?.refresh_token ||
       googleCalendarMeta?.serverAuthCode,
   );
+
+  const availableCalendars = watchAll.meta?.calendarData?.calendars;
+  const listedIds = new Set(availableCalendars?.map((calendar: { id: string }) => calendar.id));
+  const missingCalendars = Object.entries(watchAll.meta?.selectedCalendars || {})
+    .filter(([, selected]) => selected)
+    .map(([key]) => key.replaceAll("_%_", "."))
+    .filter(id => !listedIds.has(id))
+    .map(id => ({ id, summary: id }));
+  const calendarOptions = [...(availableCalendars || []), ...missingCalendars];
 
   return (
     <>
@@ -186,7 +196,7 @@ const ModalComponent = ({
         </>
       )}
 
-      {watchAll.meta?.calendarData?.calendars ? (
+      {availableCalendars || missingCalendars.length > 0 ? (
         <>
           {Boolean(calendarState?.isExistingPaper) && (
             <div className={styles.refreshRow}>
@@ -221,16 +231,13 @@ const ModalComponent = ({
               <Trans>Choose the calendars that should be displayed</Trans>
             }
           />
-          {watchAll.meta.calendarData.calendars.map(
-            (calendar: any, index: number) => {
-              const fieldName = `meta.selectedCalendars[${calendar.id?.replaceAll(
-                ".",
-                "_%_",
-              )}]`;
+          {calendarOptions.map(
+            (calendar: any) => {
+              const key = calendar.id.replaceAll(".", "_%_");
 
               return (
                 <Checkbox
-                  key={index}
+                  key={calendar.id}
                   labelText={
                     <>
                       {calendar.summary}
@@ -241,7 +248,11 @@ const ModalComponent = ({
                     </>
                   }
                   className={styles.input}
-                  {...form.register(fieldName)}
+                  checked={Boolean(watchAll.meta?.selectedCalendars?.[key])}
+                  onChange={event => form.setValue("meta.selectedCalendars", {
+                    ...form.getValues("meta.selectedCalendars"),
+                    [key]: event.target.checked,
+                  }, { shouldDirty: true })}
                 />
               );
             },
@@ -271,21 +282,18 @@ export default function GoogleCalendarDesign({
   const params = useParams<{ paper?: string }>();
   const paperId = params?.paper;
   const isExistingPaper = Boolean(paperId && paperId !== "new");
-  const kind = form.watch("kind");
-  const manifest = useWatch({
-    control: form.control,
-    name: "meta.pluginManifest",
-  });
-  const requiresGoogleCalendar = Boolean(
-    Array.isArray(manifest?.requiredPermissions) &&
-      manifest.requiredPermissions.includes(GOOGLE_CALENDAR_PERMISSION),
-  );
-  const isGoogleCalendarEnabled =
-    enabled || kind === "google-calendar" || requiresGoogleCalendar;
+  const paper = form.watch();
+  const kind = paper.kind;
+  const isGoogleCalendarEnabled = enabled || paperRequiresGoogleCalendar(paper);
   const dayRangePath = `${settingsBasePath}.dayRange`;
   const highlightTodayPath = `${settingsBasePath}.highlightToday`;
   const highlightScalePath = `${settingsBasePath}.highlightScale`;
   const maxEventsPath = `${settingsBasePath}.maxEvents`;
+  const settings = paper.meta?.pluginSettings;
+  const view = isBuiltinGoogleCalendar(paper) && typeof settings?.view === "string"
+    ? settings.view : undefined;
+  const timeZone = typeof settings?.timeZone === "string" && settings.timeZone.length <= 100
+    ? settings.timeZone : undefined;
   const availableCalendars = useWatch({
     control: form.control,
     name: "meta.calendarData.calendars",
@@ -324,10 +332,10 @@ export default function GoogleCalendarDesign({
   const normalizedDayRange = useMemo(() => {
     const parsed = Number(dayRange);
     if (Number.isFinite(parsed)) {
-      return Math.max(1, Math.min(100, Math.round(parsed)));
+      return Math.max(1, Math.min(kind === "plugin" ? 366 : 100, Math.round(parsed)));
     }
     return DEFAULT_DAY_RANGE;
-  }, [dayRange]);
+  }, [dayRange, kind]);
 
   const normalizedMaxEvents = useMemo(() => {
     const parsed = Number(maxEvents);
@@ -429,13 +437,12 @@ export default function GoogleCalendarDesign({
     let isCancelled = false;
     let previewRequest: any;
     const currentSelection = form.getValues("meta.selectedCalendars") || {};
-    const selectionPayload = hasSelectedCalendar(currentSelection)
-      ? currentSelection
-      : defaultSelectedCalendars;
+    const useDefaults = needsDefaultSelection(kind, currentSelection);
+    const selectionPayload = useDefaults ? defaultSelectedCalendars : currentSelection;
     const updateOptions = silentUpdateOptions;
 
     if (
-      !hasSelectedCalendar(currentSelection) &&
+      useDefaults &&
       Object.keys(selectionPayload).length > 0
     ) {
       form.setValue(
@@ -456,6 +463,8 @@ export default function GoogleCalendarDesign({
         id: paperId,
         body: {
           selectedCalendars: selectionPayload,
+          ...(view !== undefined && { view }),
+          ...(timeZone !== undefined && { timeZone }),
           dayRange: normalizedDayRange,
           maxEvents: normalizedMaxEvents,
           code,
@@ -471,7 +480,7 @@ export default function GoogleCalendarDesign({
           }
           const { calendarData, calendarAuth } = data || {};
 
-          if (calendarData) {
+          if (calendarData && !calendarData.error) {
             form.setValue("meta.calendarData", calendarData, updateOptions);
             form.setValue(
               "meta.calendarData.events",
@@ -497,7 +506,7 @@ export default function GoogleCalendarDesign({
             "meta.calendarState",
             {
               loading: false,
-              error: calendarAuth?.error || null,
+              error: calendarAuth?.error || calendarData?.error || null,
               isExistingPaper,
             },
             updateOptions,
@@ -531,8 +540,11 @@ export default function GoogleCalendarDesign({
     hasCalendarCredentials,
     isExistingPaper,
     isGoogleCalendarEnabled,
+    kind,
     normalizedDayRange,
     normalizedMaxEvents,
+    view,
+    timeZone,
     paperId,
     selectedCalendarsKey,
     silentUpdateOptions,
@@ -544,10 +556,7 @@ export default function GoogleCalendarDesign({
       return;
     }
 
-    const selectionEntries = Object.entries(selectedCalendars || {});
-    const hasAnySelection = hasSelectedCalendar(selectedCalendars);
-
-    if (selectionEntries.length === 0 || !hasAnySelection) {
+    if (needsDefaultSelection(kind, selectedCalendars || {})) {
       if (Object.keys(defaultSelectedCalendars).length > 0) {
         form.setValue(
           "meta.selectedCalendars",
@@ -560,6 +569,7 @@ export default function GoogleCalendarDesign({
     availableCalendars,
     defaultSelectedCalendars,
     form,
+    kind,
     selectedCalendars,
     silentUpdateOptions,
   ]);

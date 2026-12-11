@@ -7,3 +7,8 @@ export {
   deviceByDeviceName,
 } from "./deviceList";
 export { applications, applicationsByKind } from "./epaper/applications";
+export {
+  GOOGLE_CALENDAR_PERMISSION,
+  isBuiltinGoogleCalendar,
+  paperRequiresGoogleCalendar,
+} from "./epaper/googleCalendar";

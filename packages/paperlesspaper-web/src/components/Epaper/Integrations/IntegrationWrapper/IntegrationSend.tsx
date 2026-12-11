@@ -23,6 +23,19 @@ const toggleSelectedId = (ids: string[], id?: string | null) => {
   return [...ids, id];
 };
 
+function ActiveFrameNames({ devices }: { devices: any[] }) {
+  return (
+    <>
+      {devices.map((device, index) => (
+        <React.Fragment key={device.id}>
+          {index > 0 && ", "}
+          <DeviceName device={device} />
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
 export default function IntegrationSend({
   isPreparingFrameSelection = false,
   onRequestSubmit,
@@ -297,18 +310,16 @@ export default function IntegrationSend({
               className={styles.targetGroup}
               kind="vertical"
               labelText={<Trans>Slideshow</Trans>}
-              helperText={<Trans>Slideshows to add this item to.</Trans>}
+              helperText={
+                <Trans>
+                  Which slideshow would you like to add this to? You don’t need
+                  to select a frame.
+                </Trans>
+              }
             >
               {slideshows.map((slideshow: any) => {
                 const activeDevices =
                   devicesByPaperId[String(slideshow.id)] || [];
-                const activeFrameNames = activeDevices
-                  .map(
-                    (device) =>
-                      device?.name || device?.deviceId || device?.id || "",
-                  )
-                  .filter(Boolean)
-                  .join(", ");
                 const slideshowDevice = slideshow.deviceId
                   ? deviceById[slideshow.deviceId]
                   : null;
@@ -334,11 +345,14 @@ export default function IntegrationSend({
                     labelText={slideshow.name || <Trans>Slideshow</Trans>}
                     description={
                       <span className={styles.targetMeta}>
-                        {activeFrameNames ? (
+                        {activeDevices.length > 0 ? (
                           <span className={styles.activeText}>
-                            <Trans values={{ frame: activeFrameNames }}>
-                              Active on {{ frame: activeFrameNames }}
-                            </Trans>
+                            <Trans
+                              i18nKey="Active on <frames/>"
+                              components={{
+                                frames: <ActiveFrameNames devices={activeDevices} />,
+                              }}
+                            />
                           </span>
                         ) : (
                           <span>
@@ -371,7 +385,7 @@ export default function IntegrationSend({
                       ) : undefined
                     }
                     className={[
-                      activeFrameNames ? styles.activeOption : "",
+                      activeDevices.length > 0 ? styles.activeOption : "",
                       incompatible ? styles.incompatibleOption : "",
                     ]
                       .filter(Boolean)

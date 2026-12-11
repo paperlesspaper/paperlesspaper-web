@@ -33,6 +33,8 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   const { t } = useTranslation();
   const {
     fabricRef,
+    markCanvasEdited,
+    suppressDirtyRef,
     lastColor,
     setLastColor,
     brushWidth,
@@ -63,7 +65,6 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
 
   const [generateImageUrlAlt] = papersApi.useGenerateImageUrlAltMutation();
 
-  const suppressDirtyRef = useRef(true);
   const hasUserInteractedRef = useRef(false);
   const loadedImageRef = useRef<string | null>(null);
   const imageEditorToolsRef = useRef(imageEditorTools);
@@ -79,12 +80,8 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   });
 
   const markCanvasDirty = (event?: any) => {
-    if (suppressDirtyRef.current) return;
     if (!hasUserInteractedRef.current && !event?.e) return;
-    if (!store?.form?.setValue) return;
-    store.form.setValue("dataEditable", `__dirty__${Date.now()}`, {
-      shouldDirty: true,
-    });
+    markCanvasEdited();
   };
 
   const loadeImageData = async () => {
@@ -256,6 +253,7 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
             ...base,
             memoElementType: (this as any).memoElementType,
             iconColor: (this as any).iconColor,
+            memoInitialDisplayWidth: this.memoInitialDisplayWidth,
             artworkAttribution: (this as any).artworkAttribution,
             qrConfig: (this as any).qrConfig,
             qrPixelSize: (this as any).qrPixelSize,
@@ -437,11 +435,7 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
           imageEditorTools.setCurrentObjectActive();
         }
       } else {
-        const loadedImage = await imageEditorTools.addImageFromUrl({
-          url: image,
-          fit: "cover",
-          matchOrientation: true,
-        });
+        const loadedImage = await imageEditorTools.importPhoto(image);
         if (!loadedImage) {
           throw new Error("Image could not be loaded.");
         }

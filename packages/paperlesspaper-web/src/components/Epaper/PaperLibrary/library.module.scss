@@ -5,9 +5,10 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
+  box-sizing: border-box;
+  padding-top: $safe-area-inset-top;
   @include breakpoint-down(lg) {
     align-self: flex-start;
-    box-sizing: border-box;
     padding-bottom: var(--mobile-navigation-clearance, 0px);
   }
   @include breakpoint-up(lg) {
@@ -25,10 +26,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  // min-height: $safe-area-inset-top;
   padding: 1em;
-  //padding-top: calc(var(--safe-area-inset-top) + 1em) !important;
-  margin-top: var(--safe-area-inset-top);
 
   h3 {
     font-weight: 600;
