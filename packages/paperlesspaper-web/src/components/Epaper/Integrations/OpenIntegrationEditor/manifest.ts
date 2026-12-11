@@ -50,16 +50,6 @@ export function isValidManifest(data: any): data is OpenIntegrationManifest {
   return true;
 }
 
-export function hasRequiredPermission(
-  manifest: OpenIntegrationManifest | undefined | null,
-  permission: string,
-) {
-  return (
-    Array.isArray(manifest?.requiredPermissions) &&
-    manifest.requiredPermissions.includes(permission)
-  );
-}
-
 export function isTrustedIntegrationConfigUrl(configUrl?: string | null) {
   if (!configUrl) return false;
 
@@ -132,7 +122,11 @@ export async function fetchManifest(
 }
 
 export function applyManifestToForm(form: any, manifest: OpenIntegrationManifest) {
-  form.setValue?.(MANIFEST_PATH, manifest);
+  // An explicitly loaded manifest supersedes permissions on older saved papers.
+  form.setValue?.(MANIFEST_PATH, {
+    ...manifest,
+    requiredPermissions: manifest.requiredPermissions ?? [],
+  });
   form.setValue?.(NAME_PATH, manifest.name);
   form.setValue?.(VERSION_PATH, manifest.version);
   if (manifest.icon) form.setValue?.(ICON_PATH, manifest.icon);

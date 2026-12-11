@@ -10,7 +10,6 @@ const m = vi.hoisted(() => ({
     imageUrl: "https://storage.example/private-signed-image",
   } as any,
 }));
-vi.mock("@paperlesspaper/helpers", () => ({ applicationsByKind: () => ({}) }));
 vi.mock("@internetderdinge/web", () => ({
   devAppsBaseReplacement: (v: any) => v,
   resolvePossiblyRelativeUrl: (v: any, b: any) => new URL(v, b).href,

@@ -1,3 +1,4 @@
+import { paperRequiresGoogleCalendar } from "@paperlesspaper/helpers";
 import React from "react";
 import { Button, Empty } from "@progressiveui/react";
 import { Trans } from "react-i18next";
@@ -25,8 +26,6 @@ import { faGears } from "@fortawesome/pro-light-svg-icons";
 import {
   applyManifestToForm,
   CONFIG_URL_PATH,
-  NAME_PATH,
-  hasRequiredPermission,
   isTrustedIntegrationConfigUrl,
   loadManifestIntoForm,
   MANIFEST_PATH,
@@ -80,11 +79,7 @@ function showMissingOpenIntegrationConfig(store: any) {
 }
 
 function openIntegrationRequiresGoogleCalendar(store: any) {
-  const manifest =
-    store.form.getValues?.(MANIFEST_PATH) ||
-    store.entryData?.meta?.pluginManifest;
-
-  return hasRequiredPermission(manifest, "googleCalendar");
+  return paperRequiresGoogleCalendar(store.form.getValues?.() || store.entryData);
 }
 
 function showMissingGoogleCalendar(store: any) {
@@ -128,16 +123,10 @@ export default function OpenIntegrationEditor({
       },
     },
   });
-  const manifest = store.form.watch?.(MANIFEST_PATH) as
-    | OpenIntegrationManifest
-    | undefined;
-  const pluginName = String(
-    store.form.watch?.(NAME_PATH) || manifest?.name || "",
-  );
-  const requiresGoogleCalendar = hasRequiredPermission(
-    manifest,
-    "googleCalendar",
-  );
+  const paper = store.form.watch();
+  const manifest = paper.meta?.pluginManifest as OpenIntegrationManifest | undefined;
+  const pluginName = String(paper.meta?.pluginName || manifest?.name || "");
+  const requiresGoogleCalendar = paperRequiresGoogleCalendar(paper);
 
   const components = {
     EmptyMessage: OpenIntegrationEmptyMessage,

@@ -2,7 +2,7 @@ import axios, { AxiosError } from 'axios';
 import moment from 'moment-timezone';
 import { google } from 'googleapis';
 import type { calendar_v3 } from 'googleapis';
-import { applicationsByKind } from '@paperlesspaper/helpers';
+import { isBuiltinGoogleCalendar, paperRequiresGoogleCalendar } from '@paperlesspaper/helpers';
 import { isPast } from 'date-fns';
 
 type GenerateAuthTokenParams = {
@@ -27,28 +27,7 @@ const DEFAULT_DAY_RANGE = 3;
 const MAX_DAY_RANGE = 100;
 const DEFAULT_MAX_EVENTS = 50;
 const MAX_EVENTS_LIMIT = 200;
-export const GOOGLE_CALENDAR_PERMISSION = 'googleCalendar';
-
-const getRequiredPermissions = (paper: any): string[] => {
-  const permissions =
-    paper?.meta?.pluginManifest?.requiredPermissions ||
-    paper?.pluginManifest?.requiredPermissions ||
-    paper?.meta?.requiredPermissions ||
-    paper?.requiredPermissions;
-
-  if (!Array.isArray(permissions)) {
-    return [];
-  }
-
-  return permissions.filter((permission) => typeof permission === 'string');
-};
-
-export const paperRequiresGoogleCalendar = (paper: any): boolean => {
-  return (
-    paper?.kind === 'google-calendar' ||
-    getRequiredPermissions(paper).includes(GOOGLE_CALENDAR_PERMISSION)
-  );
-};
+export { GOOGLE_CALENDAR_PERMISSION, paperRequiresGoogleCalendar } from '@paperlesspaper/helpers';
 
 const getCalendarSetting = (paper: any, key: string): unknown => {
   const meta = paper?.meta;
@@ -173,22 +152,6 @@ async function readCalendarPage<T>(read: () => Promise<T>): Promise<T> {
       if (!rateLimited || attempt >= 2) throw error;
       await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 500));
     }
-  }
-}
-
-function getBuiltinCalendarView(paper: any): string | undefined {
-  if (paper.kind !== 'plugin') return;
-  const view = getCalendarSetting(paper, 'view');
-  if (typeof view !== 'string') return;
-  const meta = paper.meta;
-  const configUrl = meta.pluginConfigUrl || meta.pluginManifest?.configUrl || meta.pluginManifest?.url || meta.url;
-  const renderPage = meta.pluginRenderPage || meta.pluginManifest?.renderPage || './render.html';
-  try {
-    const url = new URL(renderPage, configUrl);
-    const builtin = new URL('render.html', applicationsByKind('google-calendar-new').pluginConfigUrl);
-    if (url.origin === builtin.origin && url.pathname === builtin.pathname) return view.trim().toLowerCase();
-  } catch {
-    return undefined;
   }
 }
 
@@ -410,7 +373,9 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
     throw error;
   }
 
-  const builtinView = getBuiltinCalendarView(paper);
+  const builtinCalendar = isBuiltinGoogleCalendar(paper);
+  const view = getCalendarSetting(paper, 'view');
+  const builtinView = builtinCalendar && typeof view === 'string' ? view.trim().toLowerCase() : undefined;
   const { start, end } = getCalendarQueryRange(paper, builtinView);
   const isPlugin = paper.kind === 'plugin';
   const configuredMaxEvents = Number(getCalendarSetting(paper, 'maxEvents'));
@@ -476,8 +441,8 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
   const events = eventsArray
     .flatMap(items => items || [])
     .sort((a, b) => getEventStartTime(a) - getEventStartTime(b));
-  // Plugin views apply their own display limits per day, column or side panel.
-  return { calendars, events: isPlugin ? events : events.slice(0, clampedMaxEvents) };
+  // Built-in calendar views apply their own display limits per day, column or side panel.
+  return { calendars, events: builtinCalendar ? events : events.slice(0, clampedMaxEvents) };
 }
 
 export async function updateGoogleCalendarEvents(body: any): Promise<any> {
