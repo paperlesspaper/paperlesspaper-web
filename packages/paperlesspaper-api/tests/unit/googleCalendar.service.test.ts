@@ -40,6 +40,8 @@ vi.mock("googleapis", () => ({
 import { MAX_RENDER_REQUEST_BYTES, parseRenderRequest } from "../../src/render/renderProtocol";
 import { getCalendarEvents, updateGoogleCalendarEvents } from "../../src/papers/googleCalendar.service";
 
+const builtinCalendarConfigUrl = "https://integrations.paperlesspaper.de/google-calendar/config.json";
+
 describe("googleCalendar.service", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -141,7 +143,7 @@ describe("googleCalendar.service", () => {
   it("fits a busy year into the render request while retaining every event and its display dates", async () => {
     const paper = calendarPaper("plugin");
     Object.assign(paper.meta, {
-      pluginConfigUrl: "https://integrations.paperlesspaper.de/google-calendar/config.json",
+      pluginConfigUrl: builtinCalendarConfigUrl,
       pluginSettings: { view: "year", maxEvents: 50 },
     });
     const events = Array.from({ length: 4200 }, (_, i) => ({
@@ -174,8 +176,8 @@ describe("googleCalendar.service", () => {
   });
 
   it.each([
-    ["google-calendar", "year", "https://integrations.paperlesspaper.de/google-calendar/config.json"],
-    ["plugin", "agenda", "https://integrations.paperlesspaper.de/google-calendar/config.json"],
+    ["google-calendar", "year", builtinCalendarConfigUrl],
+    ["plugin", "agenda", builtinCalendarConfigUrl],
     ["plugin", "year", "https://example.org/another-calendar/config.json"],
   ])("retains full event details for %s / %s / %s", async (kind, view, pluginConfigUrl) => {
     const paper = calendarPaper(kind);
@@ -374,6 +376,7 @@ describe("googleCalendar.service", () => {
       meta: {
         googleCalendar: { access_token: "access-token" },
         selectedCalendars: { primary: true },
+        pluginConfigUrl: builtinCalendarConfigUrl,
         pluginManifest: { timezone: "Europe/Berlin" },
         dayRange: 3, maxEvents: 2,
         pluginSettings: { view, timeZone: "America/Los_Angeles", dayRange: 3, highlightToday: true, maxEvents: 50 },
@@ -403,12 +406,31 @@ describe("googleCalendar.service", () => {
     for (const highlightToday of [true, false]) {
       await getCalendarEvents({ kind: "plugin", meta: {
         selectedCalendars: { primary: true }, googleCalendar: { access_token: "access" },
+        pluginConfigUrl: builtinCalendarConfigUrl,
         pluginSettings: { timeZone: "UTC", view, dayRange: 366, highlightToday },
       }});
       expect(googleApisMock.eventsList).toHaveBeenLastCalledWith(expect.objectContaining({
         timeMin: start + "T00:00:00.000Z", timeMax: end + "T00:00:00.000Z",
       }));
     }
+  });
+
+  it.each([
+    [builtinCalendarConfigUrl, "2026-03-22T23:00:00.000Z", "2026-03-29T22:00:00.000Z"],
+    ["https://example.org/google-calendar/config.json", "2026-03-26T23:00:00.000Z", "2026-03-31T22:00:00.000Z"],
+  ])("uses the week range of the renderer at %s", async (pluginConfigUrl, timeMin, timeMax) => {
+    // Friday in Berlin. Both ranges cross the switch to daylight saving time.
+    vi.setSystemTime(new Date("2026-03-26T23:30:00Z"));
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    const paper = calendarPaper("plugin");
+    Object.assign(paper.meta, {
+      pluginConfigUrl,
+      pluginSettings: { view: "week", dayRange: 5, timeZone: "Europe/Berlin", highlightToday: true },
+    });
+
+    await getCalendarEvents(paper);
+
+    expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({ timeMin, timeMax }));
   });
 
   it("loads every page across calendars before the renderer applies per-day limits", async () => {
@@ -425,6 +447,7 @@ describe("googleCalendar.service", () => {
     });
     const data = await getCalendarEvents({ kind: "plugin", meta: {
       selectedCalendars: { first: true, second: true }, googleCalendar: { access_token: "access" },
+      pluginConfigUrl: builtinCalendarConfigUrl,
       pluginSettings: { view: "rolling-week-list", maxEvents: 1 },
     }});
     expect(data.calendars).toHaveLength(2);
@@ -442,6 +465,7 @@ describe("googleCalendar.service", () => {
     ] } });
     const data = await getCalendarEvents({ kind: "plugin", meta: {
       selectedCalendars: { primary: true }, googleCalendar: { access_token: "access" },
+      pluginConfigUrl: builtinCalendarConfigUrl,
       pluginSettings: { view: "day", timeZone: "Pacific/Pago_Pago" },
     }});
     expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
