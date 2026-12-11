@@ -209,15 +209,6 @@ export default function PhotoFrame({
     fixedCacheKey: "update-paper-meta",
   });
 
-  useEffect(() => {
-    if (
-      uploadSingleImageResult.fulfilledTimeStamp &&
-      activeUserDevices.refetch
-    ) {
-      activeUserDevices.refetch();
-    }
-  }, [activeUserDevices.refetch, uploadSingleImageResult.fulfilledTimeStamp]);
-
   const keysToKeep = applicationSettings?.settings
     ? Object.keys(applicationSettings.settings)
     : [];
