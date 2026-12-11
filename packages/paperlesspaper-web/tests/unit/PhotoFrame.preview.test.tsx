@@ -5,7 +5,7 @@ import { useForm, type UseFormReturn } from "react-hook-form";
 import { expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ form: null as UseFormReturn<any> | null }));
-vi.mock("@paperlesspaper/helpers", () => ({ applicationsByKind: () => ({}) }));
+
 vi.mock("@internetderdinge/web", () => ({
   devAppsBaseReplacement: (value: unknown) => value,
   resolvePossiblyRelativeUrl: (value: string, base: string) => new URL(value, base).href,
@@ -50,6 +50,7 @@ vi.mock("../../src/components/Epaper/Overview/FrameViewport", () => ({
 vi.mock("../../src/components/Epaper/Overview/PhotoFrameContent", () => ({ default: () => null }));
 vi.mock("../../src/components/Epaper/Overview/PhotoFrameMeta", () => ({ default: () => null }));
 
+import { applyManifestToForm } from "../../src/components/Epaper/Integrations/OpenIntegrationEditor/manifest";
 import PhotoFrame from "../../src/components/Epaper/Overview/PhotoFrame";
 
 it("sends nested form edits to the existing preview without waiting for new calendar data", () => {
@@ -127,6 +128,62 @@ it("sends nested form edits to the existing preview without waiting for new cale
     expect(messages.map(message => message.type)).toEqual(["INIT", "GOOGLECALENDAR"]);
     expect(messages.at(-1).data.calendarData.events).toEqual([{ summary: "Updated event" }]);
     expect(JSON.stringify(messages)).not.toContain("credential-test");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    state.form = null;
+    vi.restoreAllMocks();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  }
+});
+
+it.each([
+  { location: "paper", fields: { requiredPermissions: ["googleCalendar"] }, meta: {} },
+  { location: "manifest", fields: { pluginManifest: { requiredPermissions: ["googleCalendar"] } }, meta: {} },
+  { location: "meta", fields: {}, meta: { requiredPermissions: ["googleCalendar"] } },
+])("previews a saved $location calendar grant only for its renderer", ({ fields, meta }) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const paper = {
+    id: "paper", kind: "plugin", ...fields,
+    meta: {
+      ...meta,
+      pluginConfigUrl: "https://integrations.example/calendar/config.json",
+      pluginRenderPage: "./render.html",
+      calendarData: { events: [{ summary: "Design review" }] },
+    },
+  };
+  function Editor() {
+    state.form = useForm({ defaultValues: paper });
+    return <PhotoFrame variant="preview" paper={paper} />;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function loadFrame() {
+    const frame = host.querySelector("iframe")!;
+    const send = vi.spyOn(frame.contentWindow!, "postMessage");
+    send.mockClear();
+    act(() => frame.dispatchEvent(new Event("load")));
+    return send.mock.calls.map(([message]) => message);
+  }
+  try {
+    act(() => root.render(<Editor />));
+    const messages = loadFrame();
+    expect(messages.map(message => message.type)).toEqual(["INIT", "GOOGLECALENDAR"]);
+    expect(messages[1].data.calendarData.events).toEqual(paper.meta.calendarData.events);
+
+    act(() => state.form!.setValue("meta.pluginConfigUrl", "https://another.example/config.json"));
+    const changed = loadFrame();
+    expect(changed.map(message => message.type)).toEqual(["INIT"]);
+    expect(changed[0].data.meta.calendarData).toBeUndefined();
+
+    act(() => {
+      state.form!.setValue("meta.pluginConfigUrl", paper.meta.pluginConfigUrl);
+      applyManifestToForm(state.form, { name: "Calendar", version: "2" });
+    });
+    const revoked = loadFrame();
+    expect(revoked.map(message => message.type)).toEqual(["INIT"]);
+    expect(revoked[0].data.meta.calendarData).toBeUndefined();
   } finally {
     act(() => root.unmount());
     host.remove();

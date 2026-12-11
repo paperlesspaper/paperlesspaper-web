@@ -1,3 +1,4 @@
+import { isBuiltinGoogleCalendar, paperRequiresGoogleCalendar } from "@paperlesspaper/helpers";
 import { faGlobe } from "@fortawesome/pro-regular-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Checkbox, Input, NumberInput } from "@progressiveui/react";
@@ -17,7 +18,6 @@ const DEFAULT_DAY_RANGE = 3;
 const DEFAULT_HIGHLIGHT_SCALE = 1.35;
 const DEFAULT_MAX_EVENTS = 50;
 const CALENDAR_PREVIEW_DEBOUNCE_MS = 350;
-const GOOGLE_CALENDAR_PERMISSION = "googleCalendar";
 
 type GoogleCalendarDesignProps = {
   id?: string;
@@ -282,23 +282,18 @@ export default function GoogleCalendarDesign({
   const params = useParams<{ paper?: string }>();
   const paperId = params?.paper;
   const isExistingPaper = Boolean(paperId && paperId !== "new");
-  const kind = form.watch("kind");
-  const manifest = useWatch({
-    control: form.control,
-    name: "meta.pluginManifest",
-  });
-  const requiresGoogleCalendar = Boolean(
-    Array.isArray(manifest?.requiredPermissions) &&
-      manifest.requiredPermissions.includes(GOOGLE_CALENDAR_PERMISSION),
-  );
-  const isGoogleCalendarEnabled =
-    enabled || kind === "google-calendar" || requiresGoogleCalendar;
+  const paper = form.watch();
+  const kind = paper.kind;
+  const isGoogleCalendarEnabled = enabled || paperRequiresGoogleCalendar(paper);
   const dayRangePath = `${settingsBasePath}.dayRange`;
   const highlightTodayPath = `${settingsBasePath}.highlightToday`;
   const highlightScalePath = `${settingsBasePath}.highlightScale`;
   const maxEventsPath = `${settingsBasePath}.maxEvents`;
-  const view = form.watch("meta.pluginSettings.view");
-  const timeZone = form.watch("meta.pluginSettings.timeZone");
+  const settings = paper.meta?.pluginSettings;
+  const view = isBuiltinGoogleCalendar(paper) && typeof settings?.view === "string"
+    ? settings.view : undefined;
+  const timeZone = typeof settings?.timeZone === "string" && settings.timeZone.length <= 100
+    ? settings.timeZone : undefined;
   const availableCalendars = useWatch({
     control: form.control,
     name: "meta.calendarData.calendars",
@@ -468,8 +463,8 @@ export default function GoogleCalendarDesign({
         id: paperId,
         body: {
           selectedCalendars: selectionPayload,
-          view,
-          timeZone,
+          ...(view !== undefined && { view }),
+          ...(timeZone !== undefined && { timeZone }),
           dayRange: normalizedDayRange,
           maxEvents: normalizedMaxEvents,
           code,

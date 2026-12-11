@@ -1,5 +1,4 @@
-import { hasRequiredPermission } from "../Integrations/OpenIntegrationEditor/manifest";
-import { applicationsByKind } from "@paperlesspaper/helpers";
+import { applicationsByKind, paperRequiresGoogleCalendar } from "@paperlesspaper/helpers";
 import {
   devAppsBaseReplacement,
   resolvePossiblyRelativeUrl,
@@ -249,8 +248,16 @@ export default function PhotoFrame({
   // fresh payload on each render so those edits trigger the preview's messages.
   const previewMeta = { ...paper?.meta, ...watchAll?.meta };
   const previewKind = watchAll?.kind ?? paper?.kind;
-  const needsCalendar = previewKind === "google-calendar" ||
-    (previewKind === "plugin" && hasRequiredPermission(previewMeta.pluginManifest, "googleCalendar"));
+  // A saved calendar grant belongs to the integration that requested it.
+  const sameCalendarRenderer = !paper || (
+    watchAll?.meta?.pluginConfigUrl === paper.meta?.pluginConfigUrl &&
+    watchAll?.meta?.pluginRenderPage === paper.meta?.pluginRenderPage &&
+    watchAll?.meta?.url === paper.meta?.url
+  );
+  const needsCalendar = previewKind === "google-calendar" || (
+    previewKind === "plugin" && sameCalendarRenderer &&
+    paperRequiresGoogleCalendar({ ...paper, ...watchAll, meta: previewMeta })
+  );
   const sourceCalendar = needsCalendar ? previewMeta.calendarData : undefined;
   const calendarData = sourceCalendar && {
     events: sourceCalendar.events,

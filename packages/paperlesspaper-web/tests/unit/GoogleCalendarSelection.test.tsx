@@ -24,11 +24,20 @@ vi.mock("../../src/components/Epaper/Fields/LanguageSelector", () => ({ default:
 vi.mock("../../src/components/Epaper/Fields/ColorSelector", () => ({ default: () => null }));
 
 const calendars = [{ id: "work.example", summary: "Work" }];
-function Editor({ kind = "plugin", selectedCalendars }: { kind?: string; selectedCalendars?: Record<string, boolean> }) {
+interface EditorProps {
+  kind?: string;
+  selectedCalendars?: Record<string, boolean>;
+  pluginConfigUrl?: string;
+  pluginSettings?: Record<string, unknown>;
+}
+
+function Editor({ kind = "plugin", selectedCalendars, pluginConfigUrl, pluginSettings }: EditorProps) {
   const form = useForm({ defaultValues: {
     kind,
     meta: {
       selectedCalendars,
+      pluginConfigUrl,
+      pluginSettings,
       calendarData: { calendars, events: [] },
       googleCalendar: { access_token: "access" },
     },
@@ -80,4 +89,16 @@ it.each([
     body: expect.objectContaining({ selectedCalendars: { "work_%_example": true } }),
   }));
   expect(inputs().map(input => input.checked)).toEqual([true]);
+});
+
+it.each([
+  { url: "https://integrations.paperlesspaper.de/google-calendar/config.json", view: "week", timeZone: "Europe/Berlin", expected: { view: "week", timeZone: "Europe/Berlin" } },
+  { url: "https://example.org/calendar/config.json", view: "week", timeZone: "Europe/Berlin", expected: { timeZone: "Europe/Berlin" } },
+  { url: "https://example.org/calendar/config.json", view: 2, timeZone: 1, expected: {} },
+])("sends compatible preview settings for $url with view $view", async ({ url, view, timeZone, expected }) => {
+  act(() => root.render(<Editor pluginConfigUrl={url} pluginSettings={{ view, timeZone }} />));
+  await refresh();
+  const { body } = fetchPreview.mock.lastCall![0];
+  const previewSettings = Object.fromEntries(Object.entries(body).filter(([key]) => key === "view" || key === "timeZone"));
+  expect(previewSettings).toEqual(expected);
 });

@@ -433,7 +433,11 @@ describe("googleCalendar.service", () => {
     expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({ timeMin, timeMax }));
   });
 
-  it("loads every page across calendars before the renderer applies per-day limits", async () => {
+  it.each([
+    { configUrl: builtinCalendarConfigUrl, view: "rolling-week-list", expected: ["a", "b", "later"] },
+    { configUrl: builtinCalendarConfigUrl, view: undefined, expected: ["a", "b", "later"] },
+    { configUrl: "https://example.org/calendar/config.json", view: "rolling-week-list", expected: ["a", "b"] },
+  ])("applies the event limit after merging pages according to renderer ($configUrl, $view)", async ({ configUrl, view, expected }) => {
     const event = (id: string, day: number) => ({
       id, start: { date: "2026-06-0" + day }, end: { date: "2026-06-0" + (day + 1) },
     });
@@ -447,11 +451,11 @@ describe("googleCalendar.service", () => {
     });
     const data = await getCalendarEvents({ kind: "plugin", meta: {
       selectedCalendars: { first: true, second: true }, googleCalendar: { access_token: "access" },
-      pluginConfigUrl: builtinCalendarConfigUrl,
-      pluginSettings: { view: "rolling-week-list", maxEvents: 1 },
+      pluginConfigUrl: configUrl,
+      pluginSettings: { view, maxEvents: 2 },
     }});
     expect(data.calendars).toHaveLength(2);
-    expect(data.events.map((item: { id: string }) => item.id)).toEqual(["a", "b", "later"]);
+    expect(data.events.map((item: { id: string }) => item.id)).toEqual(expected);
     expect(googleApisMock.eventsList).toHaveBeenCalledTimes(3);
   });
 
