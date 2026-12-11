@@ -58,7 +58,8 @@ vi.mock("@internetderdinge/api", () => ({
   compareImages: vi.fn(async () => 0),
 }));
 
-vi.mock("@paperlesspaper/helpers", () => ({
+vi.mock("@paperlesspaper/helpers", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@paperlesspaper/helpers")>(),
   applications: [],
   applicationsByKind: vi.fn(() => ({
     settings: {},
