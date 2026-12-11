@@ -56,7 +56,7 @@ const getCalendarSetting = (paper: any, key: string): unknown => {
   return meta?.[key] ?? meta?.pluginSettings?.[key];
 };
 
-function getCalendarQueryRange(paper: any) {
+function getCalendarQueryRange(paper: any, builtinView: string | undefined) {
   const isPlugin = paper.kind === 'plugin';
   const timezone = isPlugin
     ? getCalendarSetting(paper, 'timeZone') ?? paper.meta?.pluginManifest?.timezone
@@ -72,7 +72,7 @@ function getCalendarQueryRange(paper: any) {
 
   if (isPlugin) {
     // Match the visible local dates in the OpenIntegration calendar renderer.
-    switch (String(getCalendarSetting(paper, 'view') ?? '').trim().toLowerCase()) {
+    switch (builtinView) {
       case 'day':
       case 'day-timeline':
         days = 1;
@@ -176,17 +176,19 @@ async function readCalendarPage<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-function isBuiltinCalendarYear(paper: any) {
-  if (paper.kind !== 'plugin' || String(getCalendarSetting(paper, 'view')).trim().toLowerCase() !== 'year') return false;
+function getBuiltinCalendarView(paper: any): string | undefined {
+  if (paper.kind !== 'plugin') return;
+  const view = getCalendarSetting(paper, 'view');
+  if (typeof view !== 'string') return;
   const meta = paper.meta;
   const configUrl = meta.pluginConfigUrl || meta.pluginManifest?.configUrl || meta.pluginManifest?.url || meta.url;
   const renderPage = meta.pluginRenderPage || meta.pluginManifest?.renderPage || './render.html';
   try {
     const url = new URL(renderPage, configUrl);
     const builtin = new URL('render.html', applicationsByKind('google-calendar-new').pluginConfigUrl);
-    return url.origin === builtin.origin && url.pathname === builtin.pathname;
+    if (url.origin === builtin.origin && url.pathname === builtin.pathname) return view.trim().toLowerCase();
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -408,7 +410,8 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
     throw error;
   }
 
-  const { start, end } = getCalendarQueryRange(paper);
+  const builtinView = getBuiltinCalendarView(paper);
+  const { start, end } = getCalendarQueryRange(paper, builtinView);
   const isPlugin = paper.kind === 'plugin';
   const configuredMaxEvents = Number(getCalendarSetting(paper, 'maxEvents'));
   const safeMaxEvents = Number.isFinite(configuredMaxEvents) ? Math.round(configuredMaxEvents) : DEFAULT_MAX_EVENTS;
@@ -416,7 +419,7 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
 
   // The built-in year grid uses dates for markers/counts and the optional day
   // summary uses event titles. Other renderers may consume the full record.
-  const yearFields = isBuiltinCalendarYear(paper) ? 'nextPageToken,items(status,start,end,summary)' : undefined;
+  const yearFields = builtinView === 'year' ? 'nextPageToken,items(status,start,end,summary)' : undefined;
   const selectedCalendars = paper.meta?.selectedCalendars || {};
 
   const eventPromises = Object.entries(selectedCalendars)
