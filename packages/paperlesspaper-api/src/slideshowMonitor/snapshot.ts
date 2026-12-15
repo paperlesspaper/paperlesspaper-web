@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { Device, getAuth0Token } from "@internetderdinge/api";
 import Papers from "../papers/papers.model";
 import DevicesLogs from "../devicesLogs/devicesLogs.model";
-import { normalizeTimestamp } from "../utils/normalizeTimestamp";
+import { iso, recentTelemetry, safeTelemetry } from "./telemetry";
 import { withDeadline } from "../utils/withDeadline";
 import { getAllowedIntervals } from "../cronjobs/deviceUpdateSchedule.cronjob";
 import { slideshowPreparationMinutes } from "../utils/slideshowTiming";
@@ -17,22 +17,6 @@ export function authorizedMonitor(
     createHash("sha256").update(header).digest(),
     createHash("sha256").update(`Bearer ${secret}`).digest()
   );
-}
-
-const iso = (value: unknown) => {
-  const ms = normalizeTimestamp(value);
-  return ms !== null && ms > 0 ? new Date(ms).toISOString() : null;
-};
-
-// Whitelist fields: never return raw IoT responses, image URLs, settings or errors.
-export function safeTelemetry(raw: any) {
-  return {
-    nextDeviceSync: iso(raw?.nextDeviceSync),
-    lastReachableAt: iso(raw?.lastReachableAgo),
-    fileVersion: iso(raw?.fileVersion),
-    pictureSynced:
-      typeof raw?.pictureSynced === "boolean" ? raw.pictureSynced : null,
-  };
 }
 
 export function safeAttempt(log: any) {
@@ -78,6 +62,7 @@ export async function slideshowSnapshot(after?: string) {
     {
       $project: {
         deviceId: 1,
+        updatedAt: 1,
         organization: 1,
         paper: 1,
         kind: 1,
@@ -106,6 +91,7 @@ export async function slideshowSnapshot(after?: string) {
     }
   }
   const results: any[] = [];
+  const statusReads = { reused: 0, requested: 0 };
   // Four read-only IoT requests at a time, with cancellation and bounded DB work.
   for (let offset = 0; offset < page.length; offset += 4) {
     results.push(
@@ -136,14 +122,25 @@ export async function slideshowSnapshot(after?: string) {
               .lean()
               .maxTimeMS(10_000),
           ]);
-          let telemetry = safeTelemetry(null);
-          if (token && device.deviceId && process.env.IOT_API_URL_EPAPER) {
+          const recent =
+            token && device.deviceId && process.env.IOT_API_URL_EPAPER
+              ? recentTelemetry(device, logs)
+              : undefined;
+          if (recent) statusReads.reused++;
+          let telemetry = recent ?? safeTelemetry(null);
+          if (
+            !recent &&
+            token &&
+            device.deviceId &&
+            process.env.IOT_API_URL_EPAPER
+          ) {
             try {
               const url = new URL(
                 "getdevicestatus",
                 process.env.IOT_API_URL_EPAPER.replace(/\/?$/, "/")
               );
               url.searchParams.set("DeviceId", device.deviceId);
+              statusReads.requested++;
               const response = await fetch(url, {
                 headers: { Authorization: `Bearer ${token}` },
                 signal: AbortSignal.timeout(10_000),
@@ -222,6 +219,7 @@ export async function slideshowSnapshot(after?: string) {
   return {
     schemaVersion: 1,
     checkedAt: now.toISOString(),
+    statusReads,
     results,
     nextCursor: rows.length > pageSize ? String(page.at(-1)._id) : null,
   };

@@ -197,7 +197,8 @@ export default function PhotoFrame({
       pollingInterval: fastPolling
         ? PENDING_SYNC_POLL_INTERVAL_MS
         : DEVICE_POLL_INTERVAL_MS,
-      refetchOnMountOrArgChange: true,
+      // The active-device hook may have just populated this same entry.
+      refetchOnMountOrArgChange: 1,
     }
   );
 

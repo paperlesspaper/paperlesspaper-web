@@ -27,8 +27,10 @@ export default function DeviceStatus({ id, className, show = "all" }: any) {
   const deviceStatus = devicesApi.useGetSingleDevicesQuery(
     currentUserDevicesData?.id,
     {
-      pollingInterval: foreground ? 20000 : 100000,
+      pollingInterval: 20_000,
+      refetchOnMountOrArgChange: 1,
       skip:
+        !foreground ||
         !currentUserDevicesData?.id ||
         deviceByKind(currentUserDevicesData?.kind)?.analog === true,
     }
