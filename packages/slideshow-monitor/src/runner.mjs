@@ -188,7 +188,12 @@ export async function run(
     triggerSource: "independent-monitor",
     summary: {
       ...evaluation.summary,
-      nextCheckAt: new Date(Date.now() + config.intervalMs).toISOString(),
+      nextCheckAt: new Date(
+        Math.max(
+          Date.parse(finishedAt),
+          Date.parse(startedAt) + config.intervalMs
+        )
+      ).toISOString(),
       staleAfterSeconds: Math.max(
         360,
         Math.ceil(
