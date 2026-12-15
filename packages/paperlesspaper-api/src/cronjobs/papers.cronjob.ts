@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Device as DeviceModel, devicesService } from "@internetderdinge/api";
 import papersService from "../papers/papers.service.ts";
 import { createHash, randomUUID } from "node:crypto";
+import { recordTelemetry } from "../slideshowMonitor/telemetry";
 import { slideshowPreparationMinutes } from "../utils/slideshowTiming";
 // import Messages from "../messages/messages.service.ts";
 
@@ -505,10 +506,14 @@ export const cronjobPapers = async (
         if (resultPaper.kind !== "image") {
           metrics.nonImagePaper += 1;
           let nextDeviceSyncTimestamp: number;
+          const requestedAt = Date.now();
+          const observe = resultPaper.kind === "slides" && !dryRun;
           try {
-            ({ nextDeviceSyncTimestamp } =
-              await getDeviceStatusWithRetry(device));
+            const status = await getDeviceStatusWithRetry(device);
+            nextDeviceSyncTimestamp = status.nextDeviceSyncTimestamp;
+            if (observe) recordTelemetry(device, status.deviceStatus, requestedAt);
           } catch (error) {
+            if (observe) recordTelemetry(device, null, requestedAt);
             metrics.statusUnavailable += 1;
             throw error;
           }

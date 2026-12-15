@@ -4,27 +4,32 @@ import { beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   level: 4200 as number | undefined,
   age: 0,
+  foreground: true,
+  subscription: vi.fn(),
   kind: "epd7",
   usbConnected: false,
 }));
 vi.mock("ducks/devices", () => ({
   devicesApi: {
-    useGetSingleDevicesQuery: () => ({
-      status: "fulfilled",
-      originalArgs: "test",
-      isLoading: false,
-      isFetching: false,
-      data: {
-        deviceStatus: {
-          batLevel: state.level,
-          usbConnected: state.usbConnected,
-          sleepTime: 3600,
-          lastReachableAgo: new Date(
-            Date.now() - state.age * 86400000
-          ).toISOString(),
+    useGetSingleDevicesQuery: (id: string, options: unknown) => {
+      state.subscription(id, options);
+      return {
+        status: "fulfilled",
+        originalArgs: "test",
+        isLoading: false,
+        isFetching: false,
+        data: {
+          deviceStatus: {
+            batLevel: state.level,
+            usbConnected: state.usbConnected,
+            sleepTime: 3600,
+            lastReachableAgo: new Date(
+              Date.now() - state.age * 86400000
+            ).toISOString(),
+          },
         },
-      },
-    }),
+      };
+    },
   },
 }));
 vi.mock("helpers/useUsers", () => ({
@@ -56,7 +61,7 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@internetderdinge/web", () => ({
   useIsDesktop: () => true,
-  useVisibility: () => true,
+  useVisibility: () => state.foreground,
 }));
 vi.mock("components/ButtonRouter", () => ({ default: () => null }));
 vi.mock("components/Settings/components/AddIcon", () => ({
@@ -81,6 +86,7 @@ const battery = () =>
 beforeEach(() => {
   state.level = 4200;
   state.age = 0;
+  state.foreground = true;
   state.kind = "epd7";
   state.usbConnected = false;
 });
@@ -168,5 +174,24 @@ it("does not mistake a low estimated percentage for the firmware low-voltage thr
   expect(battery()).toContain("≈ 26%");
   expect(renderToStaticMarkup(<DeviceStatus id="test" />)).not.toContain(
     "Battery low"
+  );
+});
+
+it("unsubscribes the sidebar poll while hidden and resumes on return", () => {
+  state.foreground = false;
+  renderToStaticMarkup(<DeviceStatus id="test" show="errors" />);
+  expect(state.subscription).toHaveBeenLastCalledWith(
+    "test",
+    expect.objectContaining({ skip: true })
+  );
+  state.foreground = true;
+  renderToStaticMarkup(<DeviceStatus id="test" show="errors" />);
+  expect(state.subscription).toHaveBeenLastCalledWith(
+    "test",
+    expect.objectContaining({
+      skip: false,
+      pollingInterval: 20_000,
+      refetchOnMountOrArgChange: 1,
+    })
   );
 });

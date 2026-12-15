@@ -1,16 +1,30 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import express from "express";
+import { Types } from "mongoose";
 import request from "supertest";
 
 const mocks = vi.hoisted(() => ({
   aggregate: vi.fn(),
+  devices: vi.fn(),
+  papers: vi.fn(),
+  status: vi.fn(),
   sources: vi.fn(),
   logs: vi.fn(),
   token: vi.fn(),
 }));
 vi.mock("@internetderdinge/api", () => ({
-  Device: { aggregate: () => ({ option: mocks.aggregate }) },
+  Device: {
+    aggregate: () => ({ option: mocks.aggregate }),
+    updateOne: async () => ({ matchedCount: 1 }),
+  },
+  devicesService: {
+    queryDevicesByUser: mocks.devices,
+    populateDeviceStatus: mocks.status,
+  },
   getAuth0Token: mocks.token,
+}));
+vi.mock("../../src/papers/papers.service.ts", () => ({
+  default: { getByIds: mocks.papers },
 }));
 vi.mock("../../src/papers/papers.model", () => ({
   default: {
@@ -38,9 +52,13 @@ vi.mock("../../src/cronjobs/deviceUpdateSchedule.cronjob", () => ({
 import {
   authorizedMonitor,
   safeAttempt,
-  safeTelemetry,
   slideshowSnapshot,
 } from "../../src/slideshowMonitor/snapshot";
+import {
+  recordTelemetry,
+  safeTelemetry,
+} from "../../src/slideshowMonitor/telemetry";
+import { cronjobPapers } from "../../src/cronjobs/papers.cronjob";
 import router from "../../src/slideshowMonitor/route";
 const secret = "s".repeat(40);
 const app = express().use(router);
@@ -54,6 +72,7 @@ beforeEach(() => {
   mocks.token.mockResolvedValue("upstream-secret");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -172,5 +191,131 @@ it.each([
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("unavailable")));
     const result = await slideshowSnapshot();
     expect(result.results[0].preparationAheadSeconds).toBe(seconds);
-  },
+  }
 );
+
+const frame = () => ({
+  _id: new Types.ObjectId(),
+  deviceId: "epd7-test",
+  paper: "b".repeat(24),
+  organization: "org",
+  updatedAt: new Date(Date.now() - 60_000),
+  meta: { sleepTime: 7200 },
+  slideshow: {
+    organization: "org",
+    meta: { selectedPapers: { ["a".repeat(24)]: true } },
+  },
+});
+
+const synced = () => ({
+  lastReachableAgo: Date.now() - 1000,
+  fileVersion: Date.now() - 2000,
+  nextDeviceSync: Date.now() + 2 * 3600_000,
+  pictureSynced: true,
+  token: "secret",
+});
+
+it("takes 15 live readings for 15 worker runs and 30 monitor scans of an idle frame", async () => {
+  vi.useFakeTimers();
+  const device = frame();
+  const status = synced();
+  mocks.devices.mockResolvedValue({ results: [device] });
+  mocks.papers.mockResolvedValue([
+    { ...device.slideshow, _id: device.paper, kind: "slides" },
+  ]);
+  mocks.status.mockResolvedValue(status);
+  mocks.aggregate.mockResolvedValue([device]);
+  mocks.logs.mockResolvedValue([
+    {
+      status: "uploaded",
+      startedAt: new Date(Date.now() - 3000),
+      finishedAt: new Date(Date.now() - 2000),
+    },
+  ]);
+  const fetchStatus = vi.fn();
+  vi.stubGlobal("fetch", fetchStatus);
+  for (let run = 0; run < 15; run++) {
+    expect((await cronjobPapers({})).meta.errors).toEqual([]);
+    for (let scan = 0; scan < 2; scan++) {
+      const result = await slideshowSnapshot();
+      expect(result.statusReads).toEqual({ reused: 1, requested: 0 });
+      expect(result.results[0].telemetry).toEqual(safeTelemetry(status));
+      expect(JSON.stringify(result)).not.toContain("secret");
+      vi.advanceTimersByTime(120_000);
+    }
+  }
+  expect(mocks.status).toHaveBeenCalledTimes(15);
+  expect(fetchStatus).not.toHaveBeenCalled();
+  // Stopping the worker must not leave the monitor serving a stale reading.
+  fetchStatus.mockRejectedValue(new Error("unavailable"));
+  expect((await slideshowSnapshot()).results[0].telemetry).toEqual(
+    safeTelemetry(null)
+  );
+  expect(fetchStatus).toHaveBeenCalledOnce();
+});
+
+it.each([
+  "pending",
+  "missing",
+  "failed",
+  "due",
+  "earlier claim",
+  "processing",
+  "reassigned",
+  "updated",
+  "uploading",
+  "uploaded",
+])(
+  "gets live evidence instead of reusing a worker reading when %s",
+  async (reason) => {
+    vi.useFakeTimers();
+    const device = frame();
+    const status = synced();
+    const start = Date.now();
+    recordTelemetry(device, status, start - 1000);
+    mocks.aggregate.mockResolvedValue([device]);
+    expect((await slideshowSnapshot()).statusReads.reused).toBe(1);
+    if (reason === "pending") status.pictureSynced = false;
+    if (reason === "missing") status.fileVersion = 0;
+    if (reason === "due") status.nextDeviceSync = start + 60_000;
+    recordTelemetry(device, reason === "failed" ? null : status, start);
+    vi.advanceTimersByTime(60_000);
+    const claim = {
+      status: reason === "processing" ? "processing" : "pending",
+      nextDeviceSync: Date.now(),
+    };
+    if (reason === "earlier claim" || reason === "processing") {
+      Object.assign(device.meta, { paperCronjobSync: claim });
+    }
+    if (reason === "reassigned") device.organization = "other";
+    if (reason === "updated") device.updatedAt = new Date();
+    if (reason === "uploading" || reason === "uploaded") {
+      mocks.logs.mockResolvedValue([
+        {
+          status: reason === "uploading" ? "started" : "uploaded",
+          startedAt: new Date(start - 1000),
+          finishedAt: reason === "uploaded" ? new Date() : null,
+        },
+      ]);
+    }
+    const live = synced();
+    const fetchStatus = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => live });
+    vi.stubGlobal("fetch", fetchStatus);
+    const result = await slideshowSnapshot();
+    expect(result.results[0].telemetry).toEqual(safeTelemetry(live));
+    expect(result.statusReads).toEqual({ reused: 0, requested: 1 });
+    expect(fetchStatus).toHaveBeenCalledOnce();
+  }
+);
+
+it("reports unknown telemetry on failed authentication even with a recent reading", async () => {
+  const device = frame();
+  recordTelemetry(device, synced(), Date.now());
+  mocks.aggregate.mockResolvedValue([device]);
+  mocks.token.mockRejectedValue(new Error("unavailable"));
+  expect((await slideshowSnapshot()).results[0].telemetry).toEqual(
+    safeTelemetry(null)
+  );
+});

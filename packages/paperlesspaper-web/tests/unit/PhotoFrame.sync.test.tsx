@@ -195,6 +195,14 @@ afterEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = false;
 });
 
+it("shares the initial device request with the active frame before polling", async () => {
+  await render();
+  await advance(1_000);
+  expect(deviceRequests()).toHaveLength(1);
+  await advance(20_000);
+  expect(deviceRequests()).toHaveLength(2);
+});
+
 it("discovers an automatic slide change after a confirmed sync and updates image and online status without reload", async () => {
   await render();
   expect(imageUrl()).toContain("/A/");
