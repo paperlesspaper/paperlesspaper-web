@@ -32,7 +32,14 @@ export const getRenderInitPayload = ({
 
   if (paper?.kind === "google-calendar") {
     // The legacy page reads settings from its URL and events from INIT or GOOGLECALENDAR.
-    return { kind: paper.kind, meta: { calendarData: { events: data } } };
+    const displayAt = paper.meta?.displayAt;
+    return {
+      kind: paper.kind,
+      meta: {
+        calendarData: { events: data },
+        ...(typeof displayAt === "string" && Number.isFinite(Date.parse(displayAt)) ? { displayAt } : {}),
+      },
+    };
   }
   return paper;
 };

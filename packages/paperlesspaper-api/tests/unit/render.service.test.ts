@@ -83,6 +83,17 @@ describe("render.service INIT payload", () => {
     expect(getRenderInitPayload({ paper })).toEqual({});
   });
 
+  it("only adds the planned display time to the legacy calendar event payload", () => {
+    const displayAt = "2026-03-28T23:01:00.000Z";
+    const paper = { kind: "google-calendar", meta: { displayAt, googleCalendar: { access_token: "host-only" } } };
+    expect(getRenderInitPayload({ data: [], paper })).toEqual({
+      kind: "google-calendar", meta: { calendarData: { events: [] }, displayAt },
+    });
+    expect(getRenderInitPayload({ data: [], paper: { ...paper, meta: { displayAt: paper.meta } } })).toEqual({
+      kind: "google-calendar", meta: { calendarData: { events: [] } },
+    });
+  });
+
   it("keeps the INIT shape of other legacy pages", () => {
     const paper = { kind: "weather", meta: { location: "Berlin" } };
     expect(getRenderInitPayload({ paper })).toBe(paper);
