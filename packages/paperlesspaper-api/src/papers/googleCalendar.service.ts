@@ -35,14 +35,15 @@ const getCalendarSetting = (paper: any, key: string): unknown => {
   return meta?.[key] ?? meta?.pluginSettings?.[key];
 };
 
-function getCalendarQueryRange(paper: any, builtinView: string | undefined) {
+function getCalendarQueryRange(paper: any, builtinView: string | undefined, displayAt?: Date) {
   const isPlugin = paper.kind === 'plugin';
   const timezone = isPlugin
     ? getCalendarSetting(paper, 'timeZone') ?? paper.meta?.pluginManifest?.timezone
     : paper.meta?.timezone;
-  const start = (typeof timezone === 'string' && moment.tz.zone(timezone)
-    ? moment.tz(timezone)
-    : moment()).startOf('day');
+  // Rendering can be queued long enough for the planned wakeup to pass.
+  const start = moment(Math.max(Date.now(), displayAt?.getTime() ?? 0));
+  if (typeof timezone === 'string' && moment.tz.zone(timezone)) start.tz(timezone);
+  start.startOf('day');
   const configuredDays = Number(getCalendarSetting(paper, 'dayRange'));
   const maxDays = isPlugin ? 366 : MAX_DAY_RANGE;
   let days = Number.isFinite(configuredDays)
@@ -203,7 +204,10 @@ export async function generateAuthToken(params: GenerateAuthTokenParams): Promis
   }
 }
 
-export async function getCalendarEvents(paper: any, { failOnError = false }: { failOnError?: boolean } = {}): Promise<any> {
+export async function getCalendarEvents(
+  paper: any,
+  { failOnError = false, displayAt }: { failOnError?: boolean; displayAt?: Date } = {},
+): Promise<any> {
   const oAuth2Client = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
 
   let googleCalendarMeta = paper.meta?.googleCalendar ? { ...paper.meta.googleCalendar } : {};
@@ -376,7 +380,7 @@ export async function getCalendarEvents(paper: any, { failOnError = false }: { f
   const builtinCalendar = isBuiltinGoogleCalendar(paper);
   const view = getCalendarSetting(paper, 'view');
   const builtinView = builtinCalendar && typeof view === 'string' ? view.trim().toLowerCase() : undefined;
-  const { start, end } = getCalendarQueryRange(paper, builtinView);
+  const { start, end } = getCalendarQueryRange(paper, builtinView, displayAt);
   const isPlugin = paper.kind === 'plugin';
   const configuredMaxEvents = Number(getCalendarSetting(paper, 'maxEvents'));
   const safeMaxEvents = Number.isFinite(configuredMaxEvents) ? Math.round(configuredMaxEvents) : DEFAULT_MAX_EVENTS;

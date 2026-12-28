@@ -29,6 +29,7 @@ vi.mock("../../src/papers/papers.service.ts", () => ({
   default: {
     getByIds: mocks.papers,
     updateNextSlide: mocks.upload,
+    uploadSingleImageFromWebsite: mocks.upload,
   },
 }));
 import { Device } from "@internetderdinge/api";
@@ -462,6 +463,46 @@ describe.skipIf(!url)(
           leaseId: "replacement-lease",
         },
       });
+    });
+
+    it.each([
+      ["google-calendar", 8, 287.52],
+      ["google-calendar", 12, 481.595],
+      ["google-calendar", 24, 1070.764],
+      ["quote", 24, 1070.764],
+    ] as const)("prepares %s once before each early %sh contact over four days", async (slug, hours, early) => {
+      // Reuse the measured early-contact offsets below. Simulate a minute of
+      // processing, a four-minute poll cadence and a device that reports its next sync on contact.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const interval = hours * 3600_000;
+        const start = Date.parse("2026-12-31T00:01:00Z");
+        const offset = Math.round(early * 1000);
+        const config = { pluginConfigUrl: "https://integrations.paperlesspaper.de/" + slug + "/config.json" };
+        const kind = slug === "google-calendar" && hours === 8 ? "google-calendar" : "plugin";
+        mocks.papers.mockResolvedValue([{ _id: paperId, organization: device.organization, kind, meta: config }]);
+        await Device.updateOne({ _id: device.id }, { $set: { "meta.sleepTime": interval / 1000 } });
+        const completed: Array<{ target: number; finished: number }> = [];
+        mocks.upload.mockImplementation(async ({ displayAt }) => {
+          completed.push({ target: displayAt.getTime(), finished: Date.now() + 60_000 });
+          return {};
+        });
+        for (let cycle = 0; cycle < 4 * 24 / hours; cycle++) {
+          const due = start + cycle * interval;
+          const contact = due - offset;
+          // Start outside any preparation window and include the first scan after contact.
+          for (let t = due - 26 * 60_000; t < contact + 240_000; t += 240_000) {
+            vi.setSystemTime(new Date(t));
+            nextDeviceSync = new Date(t < contact ? due : due + interval).toISOString();
+            expect((await cronjobPapers({ id: "dynamic-contact" })).meta.errors).toEqual([]);
+          }
+          expect(completed).toHaveLength(cycle + 1);
+          expect(completed[cycle].target).toBe(due);
+          expect(completed[cycle].finished).toBeLessThan(contact);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it.each([

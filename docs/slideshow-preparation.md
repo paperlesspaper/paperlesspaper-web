@@ -1,6 +1,7 @@
-# Slideshow preparation and early device contacts
+# Slideshow and daily content preparation for early device contacts
 
-Only `slides` use the interval-based preparation policy:
+Slides, the original Google Calendar and selected built-in daily integrations
+use a preparation lead based on the configured sleep interval.
 
 | Configured interval                            | Preparation lead |
 | ---------------------------------------------- | ---------------- |
@@ -9,12 +10,26 @@ Only `slides` use the interval-based preparation policy:
 | More than 8 hours, below 24 hours              | 15 minutes       |
 | 24 hours or more                               | 25 minutes       |
 
-Missing/invalid intervals use five minutes. Playlists and dynamic integrations
-retain their five-minute window. This changes server preparation, not the
-sleep timer. A manual device refresh can retrieve an already-prepared next slide.
+Missing or invalid intervals use five minutes. Standalone Google Calendar,
+Simple Calendar, Quote, Language Learning and Daily Buddhism Wisdom support
+the longer lead on the official integrations host. Playlists, weather and
+other dynamic integrations retain their five-minute window. The device's
+sleep timer stays unchanged. Manual refresh and early contacts can retrieve
+the next slide or the next day's card early.
 The worker's four-minute cadence and rendering time consume part of the lead.
 
-## Outstanding cycle
+Scheduled rendering passes the expected contact time as transient
+`meta.displayAt` through direct renders, slides, playlists and layout cards.
+Delayed work uses the current time. Calendar queries and renderers use the same
+target day. Quote and Language Learning use UTC, as does the local wisdom
+rotation. Weather keeps the actual observation time. For a coordinated rollout,
+deploy the integrations and legacy calendar before enabling the API change.
+
+## Outstanding slideshow cycle
+
+The persistent tracking of future cycles below applies only to slideshows.
+Daily integrations still claim a cycle when preparation is due. They can miss
+a contact if the worker is down or the reported time changes before that window.
 
 On the first successful status observation, the cronjob records the expected
 cycle in `meta.paperCronjobSync`, even outside the preparation window. Its state
@@ -78,8 +93,7 @@ short intervals keep their existing five-minute window. The persistent catch-up
 protects the next available image, but cannot wake a sleeping frame.
 
 Slideshows can include dynamic sources as well as photos. A calendar/weather
-slide may therefore contain data rendered up to 25 minutes earlier. Standalone
-dynamic integrations and playlists still use five minutes. Manual refresh can
+slide may therefore contain data rendered up to 25 minutes earlier. Manual refresh can
 show the next prepared slide early. The change adds one pending-state database
 write per newly observed slideshow cycle, not an unbounded history or extra
 normal-cycle rendering. API and monitor updates do not change Wi-Fi, sleep

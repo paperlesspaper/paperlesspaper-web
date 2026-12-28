@@ -1027,6 +1027,36 @@ describe("slides service", () => {
     });
   });
 
+  it.each(["plugin", "playlist", "slides"])("passes wakeup time to a plugin in %s without saving it", async kind => {
+    const displayAt = new Date("2026-12-31T23:01:00Z");
+    const device = { deviceId: "DEVICE-1", kind: "epd7", paper: "other-paper" };
+    const plugin = createPaper({
+      _id: "plugin-1", deviceId: "device-object-id", kind: "plugin", organization: "org-1",
+      meta: { pluginRenderPage: "https://plugins.example/render", pluginSettings: { index: 0 } },
+    });
+    const service = (await import("../../src/papers/papers.service")).default;
+    if (kind === "plugin") {
+      await service.uploadSingleImageFromWebsite({ paperId: "plugin-1", device, displayAt });
+    } else if (kind === "playlist") {
+      const playlist = createPaper({
+        _id: "playlist-1", kind, organization: "org-1",
+        meta: { playlistEntries: [{ paperId: "plugin-1", startsAt: "2026-12-31T23:00:00Z" }] },
+      });
+      await service.updatePlaylist(playlist, device, "cronjob-playlist", displayAt);
+    } else {
+      const slides = createPaper({
+        _id: "slideshow-1", kind, organization: "org-1",
+        meta: { selectedPapers: { "plugin-1": true } },
+      });
+      await service.updateNextSlide(slides, device, "cronjob-slideshow", undefined, displayAt);
+    }
+    const renderOptions = renderImageMock.mock.calls.at(-1)?.[0];
+    expect(renderOptions.data.meta.displayAt).toBe(displayAt.toISOString());
+    expect(renderOptions.url).not.toContain("displayAt");
+    expect(plugin.meta).not.toHaveProperty("displayAt");
+    expect(plugin.meta?.pluginSettings).toEqual({ index: 0 });
+  });
+
   it("passes OpenIntegration settings and timezone to the renderer", async () => {
     const pluginSettings = {
       headline: "Configured headline",
@@ -1070,6 +1100,7 @@ describe("slides service", () => {
     expect(renderUrl.searchParams.get("showTimestamp")).toBe("true");
     expect(renderUrl.hash).toBe("#screen");
     expect(renderOptions.data.settings).toEqual(pluginSettings);
+    expect(renderOptions.data.meta).not.toHaveProperty("displayAt");
     expect(renderOptions.timezone).toBe("Europe/Berlin");
   });
 

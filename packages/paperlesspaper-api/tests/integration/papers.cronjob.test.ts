@@ -136,6 +136,27 @@ describe("papers cronjob", () => {
     },
   );
 
+  it.each([
+    ["https://integrations.paperlesspaper.de/quote/config.json", true],
+    ["https://integrations.paperlesspaper.de/language-learning/config.json", true],
+    ["https://integrations.paperlesspaper.de/daily-buddhism-wisdom/config.json", true],
+    ["https://integrations.paperlesspaper.de/simple-calendar/config.json", true],
+    ["https://integrations.paperlesspaper.de/weather/config.json", false],
+    ["https://third-party.example/quote/config.json", false],
+    ["invalid", false],
+  ] as const)("limits early preparation to supported daily renderers at %s", async (configUrl, enabled) => {
+    const device = buildDevice();
+    device.meta = { sleepTime: 86400 };
+    queryDevicesByUserMock.mockResolvedValue({ results: [device] });
+    getByIdsMock.mockResolvedValue([{
+      ...buildPaper(), kind: "plugin", meta: { pluginManifest: { configUrl, renderPage: "./render.html" } },
+    }]);
+    populateDeviceStatusMock.mockResolvedValue({ nextDeviceSync: "2026-08-07T10:20:00Z" });
+    const result = await cronjobPapers({ id: "early-daily" });
+    expect(result.meta.errors).toEqual([]);
+    expect(uploadSingleImageFromWebsiteMock).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  });
+
   it.each(["playlist", "weather"])(
     "keeps the five-minute window for %s",
     async (kind) => {
@@ -176,6 +197,7 @@ describe("papers cronjob", () => {
       expect.objectContaining({ deviceId: "epd13-test" }),
       "cronjob-slideshow",
       expect.any(Function),
+      new Date("2026-08-07T10:05:00Z"),
     );
     expect(findOneAndUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({ _id: "device-db-id" }),
@@ -213,6 +235,19 @@ describe("papers cronjob", () => {
     const result = await pending;
     expect(result.meta.errors).toEqual([]);
     expect(updateNextSlideMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["2026-12-31T23:57:00Z", "2027-01-01T00:01:00Z", "2027-01-01T00:01:00Z"],
+    ["2027-01-01T00:03:00Z", "2026-12-31T23:59:00Z", "2027-01-01T00:03:00Z"],
+  ])("prepares dynamic content for the wakeup or a later catch-up at %s", async (now, sync, expected) => {
+    vi.setSystemTime(new Date(now));
+    getByIdsMock.mockResolvedValue([{ ...buildPaper(), kind: "plugin" }]);
+    populateDeviceStatusMock.mockResolvedValue({ nextDeviceSync: sync });
+    await cronjobPapers({ id: "midnight" });
+    expect(uploadSingleImageFromWebsiteMock).toHaveBeenCalledWith(
+      expect.objectContaining({ displayAt: new Date(expected) }),
+    );
   });
 
   it("uses the upcoming wakeup time for playlists", async () => {
