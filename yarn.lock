@@ -2350,10 +2350,10 @@
   resolved "https://registry.yarnpkg.com/@capacitor/synapse/-/synapse-1.0.4.tgz#c6beb33119d9656b1f04cb7783989fb78933ef6d"
   integrity sha512-/C1FUo8/OkKuAT4nCIu/34ny9siNHr9qtFezu4kxm6GY1wNFxrCFWjfYx5C1tUhVGz3fxBABegupkpjXvjCHrw==
 
-"@capgo/capacitor-share-target@^8.0.16":
-  version "8.0.20"
-  resolved "https://registry.yarnpkg.com/@capgo/capacitor-share-target/-/capacitor-share-target-8.0.20.tgz#5705f92bd0ffc9e224ff138a9fdb5ef5d539d64d"
-  integrity sha512-GLSRSM9k9WpWwNO6TCgIe7jzB3HFw3QN4E/m70cd4ecPMoU2a8kAbGv7UwCIw8CAwVCn9hZdtty+GTZ1Z63dKw==
+"@capgo/capacitor-share-target@^8.0.70":
+  version "8.0.70"
+  resolved "https://registry.yarnpkg.com/@capgo/capacitor-share-target/-/capacitor-share-target-8.0.70.tgz#59e0099c40ce6e77a6f32b19cec1d18a012c3398"
+  integrity sha512-A9iXsvPQqw6EKBi6IilLJOdAT38xTWfYlxML49GtPbGgyitIYs+5QxY27vup4iPmG6rx7bXyti8OcIs8XqB2nQ==
 
 "@capgo/capacitor-social-login@^8.3.1":
   version "8.3.8"
