@@ -15,7 +15,8 @@ COPY packages/helpers/package.json ./package.json
 RUN npm install --omit=dev --ignore-scripts
 COPY packages/helpers/src ./src
 COPY packages/helpers/tsconfig.json packages/helpers/rollup.config.mjs ./
-RUN npm run _tsc -- --lib es2019 && npm run _make-bundle
+# Include the global URL type when building without the workspace's @types/node.
+RUN npm run _tsc -- --lib es2019,dom && npm run _make-bundle
 
 FROM base AS build
 
