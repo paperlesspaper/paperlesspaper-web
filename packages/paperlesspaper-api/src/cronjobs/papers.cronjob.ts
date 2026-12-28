@@ -22,6 +22,32 @@ const PREPARE_AHEAD_MINUTES = 5;
 const SYNC_CLAIM_STALE_AFTER_MINUTES = 15;
 const SYNC_CLAIM_META_KEY = "paperCronjobSync";
 
+// Only extend the lead for renderers that select their day from displayAt.
+// Refreshing arbitrary live feeds this early could show outdated measurements.
+const dailyRenderPages = new Set([
+  "/google-calendar/render.html",
+  "/simple-calendar/render.html",
+  "/quote/render.html",
+  "/language-learning/render.html",
+  "/daily-buddhism-wisdom/render.html",
+]);
+
+function usesIntervalLead(paper: Paper): boolean {
+  if (paper.kind === "slides" || paper.kind === "google-calendar") return true;
+  if (paper.kind !== "plugin" || !paper.meta) return false;
+  const meta = paper.meta;
+  const manifest = meta.pluginManifest;
+  try {
+    const url = new URL(
+      meta.pluginRenderPage || manifest?.renderPage || "./render.html",
+      meta.pluginConfigUrl || manifest?.configUrl || manifest?.url || meta.url,
+    );
+    return url.origin === "https://integrations.paperlesspaper.de" && dailyRenderPages.has(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 type SyncClaimState = {
   nextDeviceSync: string;
   paperId: string;
@@ -514,10 +540,9 @@ export const cronjobPapers = async (
           }
 
           const now = new Date();
-          const preparationAheadMinutes =
-            resultPaper.kind === "slides"
-              ? slideshowPreparationMinutes(device.meta?.sleepTime)
-              : PREPARE_AHEAD_MINUTES;
+          const preparationAheadMinutes = usesIntervalLead(resultPaper)
+            ? slideshowPreparationMinutes(device.meta?.sleepTime)
+            : PREPARE_AHEAD_MINUTES;
           const reportedNextDeviceSync = new Date(
             nextDeviceSyncTimestamp,
           ).toISOString();
@@ -596,6 +621,9 @@ export const cronjobPapers = async (
           }
 
           metrics.dueForSync += 1;
+          // A frame waking just after midnight needs the new day's content.
+          // A delayed job must never render for an already missed date.
+          const displayAt = new Date(Math.max(nextDeviceSyncTimestamp, now.getTime()));
           let contentPrepared = false;
           try {
             if (resultPaper.kind === "slides") {
@@ -639,6 +667,7 @@ export const cronjobPapers = async (
                 device,
                 "cronjob-slideshow",
                 validateTarget,
+                displayAt,
               );
               updatedEntries.push({
                 deviceId: device.id,
@@ -654,7 +683,7 @@ export const cronjobPapers = async (
                 resultPaper,
                 device,
                 "cronjob-playlist",
-                new Date(Math.max(nextDeviceSyncTimestamp, now.getTime())),
+                displayAt,
               );
               updatedEntries.push({
                 deviceId: device.id,
@@ -675,6 +704,7 @@ export const cronjobPapers = async (
                   paperId: resultPaper._id,
                   device,
                   trigger: "cronjob-dynamic-integration",
+                  displayAt,
                 });
               updatedEntries.push({
                 deviceId: device.id,

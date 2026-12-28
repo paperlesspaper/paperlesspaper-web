@@ -402,7 +402,7 @@ const deleteById = async (paperId: ObjectId): Promise<Paper> => {
   return paper;
 };
 
-const resolveLayout = async (paper: any) =>
+const resolveLayout = async (paper: any, displayAt?: Date) =>
   resolveLayoutPayload(paper, {
     loadPaper: (id, organization) =>
       Paper.findOne({ _id: id, organization }).exec(),
@@ -427,7 +427,7 @@ const resolveLayout = async (paper: any) =>
           ),
           payload: {
             settings: meta.pluginSettings || {},
-            meta: pluginRenderMeta(meta),
+            meta: pluginRenderMeta(meta, displayAt),
             nativeSettings: {
               color: meta.color,
               orientation: meta.orientation,
@@ -435,6 +435,7 @@ const resolveLayout = async (paper: any) =>
             calendarData: googleCalendar.paperRequiresGoogleCalendar(source)
               ? await googleCalendar.getCalendarEvents(source, {
                   failOnError: true,
+                  displayAt,
                 })
               : undefined,
             integrationContent: await getIntegrationRenderContent(source),
@@ -460,13 +461,14 @@ const resolveLayout = async (paper: any) =>
         source.kind === "google-calendar"
           ? await googleCalendar.getCalendarEvents(source, {
               failOnError: true,
+              displayAt,
             })
           : undefined;
       return {
         url,
         payload: {
           kind: source.kind,
-          meta: { ...settings, calendarData },
+          meta: { ...settings, calendarData, ...(displayAt ? { displayAt: displayAt.toISOString() } : {}) },
           calendarData,
         },
       };
@@ -479,6 +481,7 @@ const uploadSingleImageFromWebsite = async ({
   device,
   forceUpload = false,
   trigger = "website-render",
+  displayAt,
   attemptStartedAt,
   pipeline,
   beforeUpload,
@@ -488,6 +491,7 @@ const uploadSingleImageFromWebsite = async ({
   device?: any;
   forceUpload?: boolean;
   trigger?: string;
+  displayAt?: Date;
   attemptStartedAt?: Date;
   pipeline?: Record<string, unknown>;
   beforeUpload?: (verifyRemoteOwner?: boolean) => Promise<void>;
@@ -542,7 +546,7 @@ const uploadSingleImageFromWebsite = async ({
       (paper.kind === "layout" ? {} : paper.meta?.pluginSettings) || {},
     );
     const calendarData = googleCalendar.paperRequiresGoogleCalendar(paper)
-      ? await googleCalendar.getCalendarEvents(paper, { failOnError: true })
+      ? await googleCalendar.getCalendarEvents(paper, { failOnError: true, displayAt })
       : undefined;
     pipelineTimings.integrationPreparationMs =
       Date.now() - integrationPreparationStartedAt;
@@ -552,10 +556,10 @@ const uploadSingleImageFromWebsite = async ({
     );
     const integrationContent = await getIntegrationRenderContent(paper);
     const payload = {
-      ...(paper.kind === "layout" ? await resolveLayout(paper) : {}),
+      ...(paper.kind === "layout" ? await resolveLayout(paper, displayAt) : {}),
       integrationContent,
       calendarData,
-      meta: pluginRenderMeta(paper.meta),
+      meta: pluginRenderMeta(paper.meta, displayAt),
       settings: paper.meta?.pluginSettings || {},
       nativeSettings: {
         color:
@@ -705,7 +709,7 @@ const uploadSingleImageFromWebsite = async ({
   let data = {};
 
   if (paper.kind === "google-calendar") {
-    const calendarEvents = await googleCalendar.getCalendarEvents(paper);
+    const calendarEvents = await googleCalendar.getCalendarEvents(paper, { displayAt });
     data = calendarEvents.events;
   }
 
@@ -750,7 +754,9 @@ const uploadSingleImageFromWebsite = async ({
       scroll: paper.meta?.scroll,
       css: paper.meta?.css,
       data,
-      paper: paper.kind === "google-calendar" ? { kind: paper.kind, meta: selectedMeta } : paper,
+      paper: paper.kind === "google-calendar" || (paper.kind === "weather" && displayAt)
+        ? { kind: paper.kind, meta: { ...selectedMeta, ...(displayAt ? { displayAt: displayAt.toISOString() } : {}) } }
+        : paper,
       kind: device?.kind,
       timezone: paper.meta?.timezone,
     });
@@ -1209,6 +1215,7 @@ const uploadSingleImageFromAny = async (
   device: any,
   trigger = "paper-selection",
   beforeUpload?: (verifyRemoteOwner?: boolean) => Promise<void>,
+  displayAt?: Date,
 ): Promise<unknown> => {
   // console.log('uploadSingleImageFromAny', paper._id, parentPaper._id, device.deviceId);
   if (paper.kind === "image") {
@@ -1270,6 +1277,7 @@ const uploadSingleImageFromAny = async (
       device,
       trigger,
       beforeUpload,
+      displayAt,
     });
   }
 };
@@ -1278,7 +1286,7 @@ const updatePlaylist = async (
   paper: any,
   device: any,
   trigger = "playlist",
-  displayAt = new Date(),
+  displayAt?: Date,
 ): Promise<any> => {
   const organizationId =
     paper?.organization?.toString?.() || paper?.organization;
@@ -1317,6 +1325,8 @@ const updatePlaylist = async (
       paper,
       device,
       trigger,
+      undefined,
+      displayAt,
     );
 
     return {
@@ -1336,6 +1346,7 @@ const updateNextSlide = async (
   device: any,
   trigger = "slideshow",
   validateTarget?: (verifyRemoteOwner?: boolean) => Promise<void>,
+  displayAt?: Date,
 ): Promise<Record<string, any> | undefined> => {
   const result: Record<string, any> = {};
   const organizationId =
@@ -1487,6 +1498,7 @@ const updateNextSlide = async (
         device,
         trigger,
         beforeUpload,
+        displayAt,
       );
     } catch (error) {
       // A revoked target invalidates the entire job, not just this source.

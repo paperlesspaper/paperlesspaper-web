@@ -389,6 +389,21 @@ describe("googleCalendar.service", () => {
     expect(result.events.map((event: { start: { dateTime: string } }) => event.start.dateTime)).toEqual(starts.slice(0, 7));
   });
 
+  it.each(["plugin", "google-calendar"])("queries the local day of the scheduled display for %s", async kind => {
+    // The device wakes four minutes after preparation, just into the 23-hour Sunday.
+    vi.setSystemTime(new Date("2026-03-28T22:57:00Z"));
+    googleApisMock.eventsList.mockResolvedValue({ data: { items: [] } });
+    const paper = calendarPaper(kind);
+    Object.assign(paper.meta, {
+      timezone: "Europe/Berlin", dayRange: 1, pluginConfigUrl: builtinCalendarConfigUrl,
+      pluginSettings: { timeZone: "Europe/Berlin", view: "day" },
+    });
+    await getCalendarEvents(paper, { displayAt: new Date("2026-03-28T23:01:00Z") });
+    expect(googleApisMock.eventsList).toHaveBeenCalledWith(expect.objectContaining({
+      timeMin: "2026-03-28T23:00:00.000Z", timeMax: "2026-03-29T22:00:00.000Z",
+    }));
+  });
+
   it.each([
     ["agenda", "2024-02-29", "2025-03-01"],
     ["agenda-modern", "2024-02-29", "2025-03-01"],
