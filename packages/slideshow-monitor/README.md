@@ -12,6 +12,11 @@ support tickets. Playlists and other integrations are not part of this monitor.
   The dedicated bearer secret `SLIDESHOW_MONITOR_TOKEN` (at least 32 characters)
   grants access only to this read-only endpoint. It is not an account/admin token.
   No raw IoT responses, image URLs, customer names or upstream errors are exposed.
+- For confirmed images, the API can reuse a status reading from the local papers
+  worker for less than four minutes. It fetches fresh evidence when a sync is due,
+  an upload intervenes, the assignment changes or the worker has no usable reading.
+  Each page reports the number of reused and requested reads in `statusReads`.
+  Scheduling and upload checks always use live data.
 - This service evaluates the fleet independently of BullMQ, persists pinned
   deadlines and publishes runs to the existing Admin Live Monitor ingestion API.
 - The Admin shows per-frame results and marks a stale latest run explicitly.
