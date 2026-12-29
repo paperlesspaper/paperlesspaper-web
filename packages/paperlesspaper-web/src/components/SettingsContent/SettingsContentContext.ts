@@ -5,6 +5,7 @@ export interface SettingsContentContextProps {
   afterContent?: any;
   children?: React.ReactNode;
   disableClosePrompt?: boolean;
+  deleteBelowForm?: boolean;
   componentsOverride?: Record<string, any>;
   handleSubmit?: (...args: any[]) => any;
   customRedirectAfterSubmit?: (...args: any[]) => any;

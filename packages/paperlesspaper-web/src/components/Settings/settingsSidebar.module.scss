@@ -87,6 +87,12 @@
   display: flex;
   @include breakpoint-up(lg) {
     height: 100%;
+
+    // Keep the scrolling detail pane below the status bar, as on mobile.
+    :global(.wfp--content-section) {
+      padding-top: $safe-area-inset-top;
+      background: $background-main;
+    }
   }
   :global(.wfp--content-section),
   :global(.wfp--sidebar-content__container) {

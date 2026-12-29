@@ -12,6 +12,7 @@ export const SettingsContentHeader = (props: any) => {
   const {
     additionalHeader,
     customDelete,
+    deleteBelowForm,
     components,
     name,
     urlId,
@@ -28,6 +29,8 @@ export const SettingsContentHeader = (props: any) => {
   } = useSettingsContent();
 
   const isDesktop = useIsDesktop();
+  const showDelete =
+    urlId !== "new" && !hideDelete && isDesktop && !deleteBelowForm;
 
   const { t } = useTranslation();
 
@@ -69,7 +72,7 @@ export const SettingsContentHeader = (props: any) => {
                 {additionalHeader}
                 {customDelete ? (
                   customDelete
-                ) : urlId !== "new" && !hideDelete && isDesktop ? (
+                ) : showDelete ? (
                   <div className={styles.deleteTitle}>
                     <DeleteModalSettings
                       {...props}
