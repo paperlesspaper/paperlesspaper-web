@@ -187,6 +187,37 @@ test.describe("Native share target handoff", () => {
     await expectImageOnEditorCanvas(page);
   });
 
+  test("blocks a broken attachment until a retry loads the photo", async ({
+    page,
+    request,
+  }) => {
+    createdOrganizationId = await createTemporaryOrganization(page);
+    const device = await createTemporaryEpaperDevice(page, request, createdOrganizationId);
+    createdDeviceId = device.id;
+    const id = "unreadable-share";
+    await openShareTarget(page, id, [
+      { uri: "data:image/jpeg;base64,YmFk", name: "broken.jpg", mimeType: "image/jpeg" },
+    ]);
+    await chooseShareTargetDestination(page, createdOrganizationId, device.id);
+
+    const retry = page.getByRole("button", { name: "Try again" });
+    const next = page.getByRole("button", { name: "Continue" });
+    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await expect(next).toBeDisabled();
+
+    // Simulate the provider making the image bytes available on the next read.
+    await page.evaluate(({ id, uri }) => {
+      const key = `paperlesspaper-share-target:${id}`;
+      const payload = JSON.parse(sessionStorage.getItem(key)!);
+      payload.images = [{ uri, name: "photo", mimeType: "application/octet-stream" }];
+      sessionStorage.setItem(key, JSON.stringify(payload));
+    }, { id, uri: testPngDataUrl.replace("image/png", "application/octet-stream") });
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expectImageOnEditorCanvas(page);
+    await expect(next).toBeEnabled();
+  });
+
   test("routes multiple shared images to the multi image upload editor", async ({
     page,
     request,
@@ -206,6 +237,7 @@ test.describe("Native share target handoff", () => {
     });
     historyPaperId = historyPhoto.id;
     const portrait = await readFile("tests/e2e/fixtures/portrait-phone.jpg");
+    const heic = await readFile("tests/mobile-import/test-pattern.heic");
     await openShareTarget(page, "multi-image-share", [
       {
         uri: testPngDataUrl,
@@ -216,6 +248,11 @@ test.describe("Native share target handoff", () => {
         uri: `data:image/jpeg;base64,${portrait.toString("base64")}`,
         name: "shared-two.jpg",
         mimeType: "image/jpeg",
+      },
+      {
+        uri: `data:application/octet-stream;base64,${heic.toString("base64")}`,
+        name: "no-extension",
+        mimeType: "application/octet-stream",
       },
     ]);
     await chooseShareTargetDestination(
@@ -235,6 +272,7 @@ test.describe("Native share target handoff", () => {
     await captureMilestone(page, testInfo, "batch-orientation-choice.png");
     await prompt.getByRole("button", { name: "Keep landscape" }).click();
     await expect(page.getByRole("button", { name: "2. shared-two.jpg" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "3. no-extension" })).toBeVisible();
     await expect(prompt).toHaveCount(0);
   });
 });

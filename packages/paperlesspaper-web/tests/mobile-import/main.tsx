@@ -180,9 +180,12 @@ async function checkPhotoHandoff() {
     "one object per share"
   );
   sessionStorage.removeItem("paperlesspaper-share-target:" + mixed!.id);
-  URL.revokeObjectURL(url);
-  state.shareId = "missing";
-  root.render(<ImageEditor key="missing" ref={editor} />);
+  state.shareId = payload!.id;
+  const storageKey = "paperlesspaper-share-target:" + payload!.id;
+  sessionStorage.removeItem(storageKey);
+  root.render(
+    <ImageEditor key="missing" initialOrientation="landscape" ref={editor} />
+  );
   await waitFor(
     () => Boolean(editor.current && document.querySelector('[role="alert"]')),
     "missing share error"
@@ -191,10 +194,22 @@ async function checkPhotoHandoff() {
     (await editor.current!.exportImageData()) === null,
     "failed share cannot export"
   );
+  sessionStorage.setItem(storageKey, JSON.stringify(payload));
+  button("Try again").click();
+  await waitFor(
+    () => !document.querySelector('[role="alert"]'),
+    "retry loaded"
+  );
+  const retried = await editor.current!.exportImageData();
+  assert(
+    retried && JSON.parse(retried.dataEditable).objects.length === 1,
+    "retry restores one photo"
+  );
   state.shareId = "";
-  sessionStorage.removeItem("paperlesspaper-share-target:" + payload!.id);
+  sessionStorage.removeItem(storageKey);
+  URL.revokeObjectURL(url);
   results.push({
-    test: "HEIF picker, generic share, pixel check, mixed batch and missing share",
+    test: "HEIF picker, generic share, pixel check, mixed batch and retry",
     status: "PASS",
   });
 }
