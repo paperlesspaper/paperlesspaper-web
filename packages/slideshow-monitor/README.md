@@ -17,6 +17,20 @@ support tickets. Playlists and other integrations are not part of this monitor.
 - The Admin shows per-frame results and marks a stale latest run explicitly.
   Production and development are separate overview cards.
 
+## Scan interval
+
+The service scans immediately on startup, then every 30 minutes by default
+(`CHECK_INTERVAL_SECONDS=1800`). This changes monitoring only. Frame wakeups
+and scheduled uploads keep their own timing.
+
+For existing installations, remove an explicit `CHECK_INTERVAL_SECONDS=120`
+or change it to `1800` and recreate the monitor container. Verify the interval
+using `startedAt` and `summary.nextCheckAt` in the published report. With the
+default five-minute scan timeout, the Admin and container health checks allow
+65 minutes before marking a report stale. Allow the same gap on an external
+heartbeat monitor. Two consecutive faulty scans can take about an hour to
+trigger an alert.
+
 ## Evidence and states
 
 `passed` means the last observed due cycle has a successful `cronjob-slideshow`

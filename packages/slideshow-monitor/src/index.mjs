@@ -51,7 +51,7 @@ async function main() {
       : null,
     stateFile: process.env.STATE_FILE || "/data/slideshows.json",
     environment: process.env.MONITOR_ENVIRONMENT || "development",
-    intervalMs: number("CHECK_INTERVAL_SECONDS", 120, 30, 3600) * 1000,
+    intervalMs: number("CHECK_INTERVAL_SECONDS", 1800, 30, 3600) * 1000,
     graceMs: number("GRACE_SECONDS", 300, 60, 3600) * 1000,
     reminderMs: number("FAILURE_REMINDER_HOURS", 6, 1, 168) * 3600_000,
     maxPages: number("MAX_PAGES", 500, 1, 5000),

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -111,6 +114,70 @@ test("HTTP roundtrip: fleet fault, persisted deadline, recovery and Admin public
     await assert.rejects(
       requestJson(`${base}/redirect`, { token: "must-not-forward" })
     );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI reports a 30-minute default interval and respects explicit overrides", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "monitor-timing-"));
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        schemaVersion: 1,
+        checkedAt: new Date().toISOString(),
+        nextCursor: null,
+        results: [
+          {
+            deviceId: "frame",
+            slideshowId: "show",
+            configuration: "unchanged",
+            organizationMatches: true,
+            sourceIds: ["one"],
+            selectedCount: 1,
+            telemetry: {
+              nextDeviceSync: new Date(Date.now() + 3600_000).toISOString(),
+              fileVersion: new Date().toISOString(),
+              lastReachableAt: new Date().toISOString(),
+              pictureSynced: true,
+            },
+            attempts: [],
+          },
+        ],
+      })
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const cli = fileURLToPath(new URL("../src/index.mjs", import.meta.url));
+    for (const [override, interval, staleAfter] of [
+      [undefined, 1800, 3900],
+      ["120", 120, 540],
+    ]) {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [cli, "check"],
+        {
+          env: {
+            ALLOW_HTTP_LOCAL: "true",
+            SLIDESHOW_SNAPSHOT_URL: `http://127.0.0.1:${
+              server.address().port
+            }/snapshot`,
+            SLIDESHOW_MONITOR_TOKEN: "x".repeat(32),
+            STATE_FILE: path.join(directory, "state.json"),
+            CHECK_INTERVAL_SECONDS: override,
+          },
+        }
+      );
+      const { startedAt, summary } = JSON.parse(stdout);
+      assert.equal(
+        Date.parse(summary.nextCheckAt) - Date.parse(startedAt),
+        interval * 1000
+      );
+      assert.equal(summary.staleAfterSeconds, staleAfter);
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
