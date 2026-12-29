@@ -1,3 +1,5 @@
+import { photoMimeType } from "helpers/photoFile";
+
 export type PreparedEditorImageSource = {
   previewUrl: string;
   fullUrl: string;
@@ -34,7 +36,9 @@ const getNormalizedImageMimeType = (
   imageUrl?: string,
 ): string => {
   const normalizedMimeType = mimeType?.toLowerCase();
-  const normalizedImageUrl = imageUrl?.toLowerCase();
+  const normalizedImageUrl = imageUrl?.startsWith("data:")
+    ? imageUrl.slice(0, 32).toLowerCase()
+    : imageUrl?.toLowerCase();
 
   if (
     normalizedMimeType === "image/jpeg" ||
@@ -104,6 +108,8 @@ export const prepareImageUrlForEditor = async ({
   const fullWidth = image.naturalWidth || image.width;
   const fullHeight = image.naturalHeight || image.height;
 
+  if (!fullWidth || !fullHeight) throw new Error("Invalid photo dimensions");
+
   const result: PreparedEditorImageSource = {
     previewUrl: imageUrl,
     fullUrl: imageUrl,
@@ -144,6 +150,9 @@ export const prepareImageUrlForEditor = async ({
   } catch (error) {
     console.warn("Could not create editor preview image", error);
     return result;
+  } finally {
+    // Release GPU backing stores before the next mobile batch item.
+    canvas.width = canvas.height = 0;
   }
 };
 
@@ -160,17 +169,57 @@ export const resizeImageDataUrl = async (
     })
   ).previewUrl;
 
-export const prepareImageFileSourcesForEditor = async (
+const preparePhotoSource = async (
+  photo: File,
+  maxSize: number,
+  previewOnly: boolean,
+): Promise<PreparedEditorImageSource> => {
+  // Avoid a second full-resolution copy of each original in a batch.
+  const imageUrl = previewOnly
+    ? URL.createObjectURL(photo)
+    : await readFileAsDataUrl(photo);
+  try {
+    const source = await prepareImageUrlForEditor({
+      imageUrl,
+      maxSize,
+      mimeType: photo.type,
+    });
+    if (!previewOnly) return source;
+    const previewUrl = source.previewUrl === imageUrl
+      ? await readFileAsDataUrl(photo)
+      : source.previewUrl;
+    return { ...source, fullUrl: previewUrl, previewUrl };
+  } finally {
+    if (previewOnly) URL.revokeObjectURL(imageUrl);
+  }
+};
+
+const preparePhoto = async (file: File, maxSize: number, previewOnly: boolean) => {
+  if (!file.size) throw new Error("Empty photo");
+  const type = await photoMimeType(file);
+  const photo = type === file.type ? file : new File([file], file.name, { type });
+  try {
+    return await preparePhotoSource(photo, maxSize, previewOnly);
+  } catch (error) {
+    if (type !== "image/heif" && type !== "image/heic") throw error;
+    // Keep conversion local and load the decoder only on runtimes without HEIF.
+    const { heicTo } = await import("heic-to");
+    const jpeg = await heicTo({ blob: photo, type: "image/jpeg", quality: 0.94 });
+    return preparePhotoSource(
+      new File([jpeg], file.name, { type: "image/jpeg" }),
+      maxSize,
+      previewOnly,
+    );
+  }
+};
+
+export const prepareImageFileSourcesForEditor = (
   file: File,
   maxSize = EDITOR_IMAGE_PREVIEW_MAX_SIZE,
-): Promise<PreparedEditorImageSource> => {
-  const dataUrl = await readFileAsDataUrl(file);
-  return prepareImageUrlForEditor({
-    imageUrl: dataUrl,
-    maxSize,
-    mimeType: file.type || "image/png",
-  });
-};
+) => preparePhoto(file, maxSize, false);
+
+export const prepareBatchPhoto = (file: File) =>
+  preparePhoto(file, EDITOR_IMAGE_PREVIEW_MAX_SIZE, true);
 
 export const prepareImageFileForEditor = async (
   file: File,

@@ -4,7 +4,7 @@ import App from "./App";
 import { Provider } from "react-redux";
 
 import { store } from "./ducks/store";
-import "./translation/i18n";
+import i18n from "./translation/i18n";
 import "moment/locale/de";
 import * as Sentry from "@sentry/react";
 import { browserTracingIntegration } from "@sentry/browser";
@@ -12,6 +12,7 @@ import { browserTracingIntegration } from "@sentry/browser";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { CapacitorShareTarget } from "@capgo/capacitor-share-target";
+import { photoImportError } from "helpers/photoFile";
 import { storeShareTargetPayload } from "helpers/shareTarget";
 //import "@fontsource/open-sans";
 //[300,400,500,600,700,800]
@@ -30,14 +31,16 @@ if (Capacitor.isNativePlatform()) {
   });
 
   CapacitorShareTarget.addListener("shareReceived", (event) => {
-    const payload = storeShareTargetPayload(event);
-
-    if (!payload) {
-      console.warn("Share target received no supported image files", event);
-      return;
+    try {
+      const payload = storeShareTargetPayload(event);
+      if (payload) {
+        window.location.assign(`/share-target?shareTargetId=${payload.id}`);
+        return;
+      }
+    } catch (error) {
+      console.error("Could not store shared photos", error);
     }
-
-    window.location.assign(`/share-target?shareTargetId=${payload.id}`);
+    window.alert(i18n.t(photoImportError));
   });
 }
 

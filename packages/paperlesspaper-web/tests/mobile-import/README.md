@@ -8,11 +8,12 @@ yarn --cwd packages/paperlesspaper-web vite --config tests/mobile-import/vite.co
 
 Open `http://127.0.0.1:3217` in an iOS Simulator's Safari or `http://10.0.2.2:3217` in an Android emulator's Chrome. The page runs automatically, displays PASS/FAIL, and posts the final JSON to the Vite console (`MOBILE_IMPORT_RESULT`). Reload to repeat. Use only on a trusted local network; the development server binds to all interfaces for device testing.
 
-The harness runs under React StrictMode and imports the production `MultiImageUploadEditor`, `ImageEditor`, `Editor`, image preparation, Fabric, image filters and export/dithering code. It replaces routing, account/device hooks, surrounding modal UI, form initialization and API mutations with local fixtures. No account or production API is used. Selection uses `DataTransfer` and the real file input's change event, so this does **not** test the OS photo picker, Capacitor bridge, cloud-photo downloads, HEIC compatibility, backend persistence or physical-device memory limits.
+The harness runs under React StrictMode and imports the production `MultiImageUploadEditor`, `ImageEditor`, `Editor`, image preparation, Fabric, image filters and export/dithering code. It replaces routing, account/device hooks, surrounding modal UI, form initialization and API mutations with local fixtures. No account or production API is used. Selection uses `DataTransfer` and the real file input's change event, so this does **not** test the OS photo picker, Capacitor bridge, cloud-photo downloads, vendor-specific HEIF variants, backend persistence or physical-device memory limits.
 
 Cases:
 
-- 12, 13 and 30 different JPEG photos at 4032 × 3024 pixels.
+- A synthetic two-color HEIC (160 × 96) via the file input and via a generic, extensionless local share. Both the original and the dithered panel export must retain the pattern. A missing attachment blocks export. A mixed share with a corrupt JPEG between two HEIF photos still uploads both photos in order.
+- 6 (in reverse order), 12, 13 and 30 different JPEG photos at 4032 × 3024 pixels.
 - At most one active editor (four DOM canvases), with no editor mounted while idle.
 - A rotation survives closing/reopening the editor and export.
 - The seventh upload in the 13-photo batch fails once. Later files finish; retry uploads only that photo and reuses its paper ID.

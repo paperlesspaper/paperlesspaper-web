@@ -15,17 +15,15 @@ import OverlayLoading from "components/OverlayLoading";
 import { devicesApi } from "ducks/devices";
 import { papersApi } from "ducks/ePaper/papersApi";
 import { useActiveUserDevice } from "helpers/useUsers";
-import {
-  prepareImageFileSourcesForEditor,
-  prepareImageUrlForEditor,
-} from "../ImageEditor/imageDataUrl";
+import { prepareBatchPhoto } from "../ImageEditor/imageDataUrl";
+import { isPhotoCandidate } from "helpers/photoFile";
 import ImageEditor, {
   ImageEditorHandle,
   ImageEditorState,
 } from "../ImageEditor/ImageEditor";
 import useQs from "helpers/useQs";
 import {
-  getShareTargetImageDataUrl,
+  getSharedPhoto,
   getShareTargetPayload,
 } from "helpers/shareTarget";
 
@@ -341,17 +339,12 @@ export default function MultiImageUploadEditor() {
           total: files.length,
           name: file.name,
         });
-        const isImage = file.type
-          ? file.type.toLowerCase().startsWith("image/")
-          : /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp|tiff?|svg)$/i.test(
-              file.name
-            );
-        if (!isImage) {
+        if (!isPhotoCandidate(file.type)) {
           failedFiles.push(file.name);
           continue;
         }
         try {
-          const source = await prepareImageFileSourcesForEditor(file);
+          const source = await prepareBatchPhoto(file);
           nextSelected.push({
             id: uuidv4(),
             fileName: file.name,
@@ -408,10 +401,7 @@ export default function MultiImageUploadEditor() {
             name: fileName,
           });
           try {
-            const source = await prepareImageUrlForEditor({
-              imageUrl: await getShareTargetImageDataUrl(image),
-              mimeType: image.mimeType,
-            });
+            const source = await prepareBatchPhoto(await getSharedPhoto(image));
             sharedImages.push({
               id: uuidv4(), fileName, imageUrl: source.previewUrl,
               aspect: photoOrientation(source.fullWidth, source.fullHeight),
