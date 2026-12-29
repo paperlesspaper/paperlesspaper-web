@@ -206,6 +206,8 @@ export default function SettingsDevicesDetail() {
   return (
     <SettingsContentWrapper
       {...store}
+      submitButtonTitle={urlId !== "new" ? <Trans>Save</Trans> : undefined}
+      deleteBelowForm
       title={
         urlId === "new" && isDesktop ? (
           <Trans>Add new analoge device</Trans>

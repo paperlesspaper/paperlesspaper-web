@@ -5,36 +5,24 @@ import { useSettingsContent } from "../SettingsContentContext";
 import DeleteModalSettings from "./DeleteModalSettings";
 
 export const DeleteButtonWrapper = (props: any) => {
-  const {
-    additionalHeader,
-    customDelete,
-
-    urlId,
-
-    hideDelete,
-  } = useSettingsContent();
-
+  const { additionalHeader, customDelete, deleteBelowForm, urlId, hideDelete } =
+    useSettingsContent();
   const isDesktop = useIsDesktop();
+  const showDelete =
+    urlId !== "new" && !hideDelete && (!isDesktop || deleteBelowForm);
 
-  if (
-    additionalHeader ||
-    !customDelete ||
-    (urlId !== "new" && !hideDelete && !isDesktop)
-  )
-    return (
-      <>
-        <div className={styles.deleteButtonWrapper}>
-          {additionalHeader}
-          {customDelete ? (
-            customDelete
-          ) : urlId !== "new" && !hideDelete && !isDesktop ? (
-            <div className={styles.deleteButtonWrapperTitle}>
-              <DeleteModalSettings {...props} />
-            </div>
-          ) : null}
+  if (!additionalHeader && !showDelete) return null;
+
+  return (
+    <div className={styles.deleteButtonWrapper}>
+      {additionalHeader}
+      {customDelete ? (
+        customDelete
+      ) : showDelete ? (
+        <div className={styles.deleteButtonWrapperTitle}>
+          <DeleteModalSettings {...props} />
         </div>
-      </>
-    );
-
-  return null;
+      ) : null}
+    </div>
+  );
 };
