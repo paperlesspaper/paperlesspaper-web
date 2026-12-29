@@ -419,7 +419,7 @@ export default function imageEditorTools({
 
   const isImageFile = (file: File) => {
     if (file.type?.startsWith("image/")) return true;
-    return /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/i.test(file.name);
+    return /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|webp)$/i.test(file.name);
   };
 
   const getImageFileFromDataTransfer = (dataTransfer?: DataTransfer | null) => {

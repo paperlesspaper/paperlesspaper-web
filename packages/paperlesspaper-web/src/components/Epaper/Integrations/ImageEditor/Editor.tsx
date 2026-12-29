@@ -14,8 +14,10 @@ import { papersApi } from "ducks/ePaper/papersApi";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck } from "@fortawesome/pro-solid-svg-icons";
 import useEditor from "./useEditor";
+import { getSharedPhoto, getShareTargetPayload } from "helpers/shareTarget";
+import { photoImportError } from "helpers/photoFile";
 import { useDebug } from "helpers/useCurrentUser";
-import { colorsSpectra6, useImageEditorContext } from "./ImageEditor";
+import { colorsSpectra6, type ImageEditorState, useImageEditorContext } from "./ImageEditor";
 import loadImageDataIntoEditor, {
   loadCanvasFromJson,
 } from "./loadImageDataIntoEditor";
@@ -29,7 +31,14 @@ const ROTATION_SNAP_ANGLE = 90;
 const ROTATION_SNAP_THRESHOLD = 7;
 const ROTATION_SNAP_START_ESCAPE_THRESHOLD = 0.5;
 
-const Editor = ({ image, initialState, onSourceReady }: any) => {
+type EditorProps = {
+  image?: string;
+  shareId?: string;
+  initialState?: ImageEditorState;
+  onSourceReady?: (error?: Error) => void;
+};
+
+const Editor = ({ image, shareId, initialState, onSourceReady }: EditorProps) => {
   const { t } = useTranslation();
   const {
     fabricRef,
@@ -66,7 +75,8 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   const [generateImageUrlAlt] = papersApi.useGenerateImageUrlAltMutation();
 
   const hasUserInteractedRef = useRef(false);
-  const loadedImageRef = useRef<string | null>(null);
+  const selectedSource = initialState || shareId || image;
+  const loadedImageRef = useRef<typeof selectedSource>(undefined);
   const imageEditorToolsRef = useRef(imageEditorTools);
   const isRotationSnapSuppressedRef = useRef(false);
   const isPreviewRefreshingRef = useRef(false);
@@ -422,6 +432,7 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
   }, []);
 
   const loadSelectedImage = async () => {
+    const canvas = fabricRef.current;
     imageEditorTools.setIsLoadingImageData(true);
     try {
       registerClarityIfNeeded();
@@ -431,34 +442,43 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
           fabricCanvas: fabricRef.current,
           data: initialState.dataEditable,
         });
-        if (fabricRef.current.getObjects().length === 1) {
+        if (canvas !== fabricRef.current) return;
+        if (canvas.getObjects().length === 1) {
           imageEditorTools.setCurrentObjectActive();
         }
       } else {
-        const loadedImage = await imageEditorTools.importPhoto(image);
+        let source: File | string = image;
+        if (shareId) {
+          const attachment = getShareTargetPayload(shareId)?.images?.[0];
+          if (!attachment) throw new Error("Shared photo unavailable");
+          source = await getSharedPhoto(attachment);
+          if (canvas !== fabricRef.current) return;
+        }
+        const loadedImage = await imageEditorTools.importPhoto(source);
+        if (canvas !== fabricRef.current) return;
         if (!loadedImage) {
           throw new Error("Image could not be loaded.");
         }
 
         imageEditorTools.setCurrentObjectActive();
       }
-      loadedImageRef.current = image;
+      loadedImageRef.current = selectedSource;
       imageEditorTools.setImageLoadError(null);
       onSourceReady?.();
     } catch (err) {
-      imageEditorTools.setImageLoadError("Loading failed");
+      if (canvas !== fabricRef.current) return;
+      imageEditorTools.setImageLoadError(photoImportError);
       onSourceReady?.(err instanceof Error ? err : new Error("Loading failed"));
       console.error("Failed to load image in editor", err);
     } finally {
-      imageEditorTools.setIsLoadingImageData(false);
+      if (canvas === fabricRef.current) imageEditorTools.setIsLoadingImageData(false);
     }
   };
 
   useEffect(() => {
-    if (!isCanvasReady || (!image && !initialState)) return;
-    if (loadedImageRef.current === image) return;
+    if (!isCanvasReady || !selectedSource || loadedImageRef.current === selectedSource) return;
     void loadSelectedImage();
-  }, [isCanvasReady, image, initialState]);
+  }, [isCanvasReady, selectedSource]);
 
   useEffect(() => {
     window.addEventListener("paste", imageEditorTools.handlePasteAnywhere);
@@ -564,7 +584,7 @@ const Editor = ({ image, initialState, onSourceReady }: any) => {
           <Button
             type="button"
             disabled={imageEditorTools.isLoadingImageData}
-            onClick={image || initialState ? loadSelectedImage : loadeImageData}
+            onClick={selectedSource ? loadSelectedImage : loadeImageData}
           >
             <Trans>Try again</Trans>
           </Button>

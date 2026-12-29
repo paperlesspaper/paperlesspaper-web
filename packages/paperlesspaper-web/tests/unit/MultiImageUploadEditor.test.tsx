@@ -56,7 +56,7 @@ vi.mock("ducks/ePaper/papersApi", () => ({
 vi.mock("helpers/useQs", () => ({ default: () => ({}) }));
 vi.mock("helpers/shareTarget", () => ({
   getShareTargetPayload: () => mocks.sharePayload,
-  getShareTargetImageDataUrl: (...args: any[]) => mocks.sharedImage(...args),
+  getSharedPhoto: (...args: any[]) => mocks.sharedImage(...args),
 }));
 vi.mock("components/OverlayLoading", () => ({
   default: ({ description }: any) => <div>{description}</div>,
@@ -102,13 +102,10 @@ vi.mock("@progressiveui/react", () => ({
 vi.mock(
   "../../src/components/Epaper/Integrations/ImageEditor/imageDataUrl",
   () => ({
-    prepareImageFileSourcesForEditor: async (file: File) => ({
+    prepareBatchPhoto: async (file: File) => ({
       previewUrl: await mocks.prepareImage(file),
       fullWidth: file.name.startsWith("wide-") ? 200 : 100,
       fullHeight: 100,
-    }),
-    prepareImageUrlForEditor: async ({ imageUrl }: { imageUrl: string }) => ({
-      previewUrl: imageUrl, fullWidth: 100, fullHeight: 100,
     }),
   })
 );
@@ -528,7 +525,7 @@ it("prepares shared photos sequentially and retains valid files after a shared f
     await Promise.resolve();
     active--;
     if (image.name === "broken.png") throw new Error("read failed");
-    return `data:image/png;base64,${image.name}`;
+    return new File(["photo"], image.name, { type: "image/png" });
   });
   await act(async () => root.render(<MultiImageUploadEditor />));
   expect(peak).toBe(1);

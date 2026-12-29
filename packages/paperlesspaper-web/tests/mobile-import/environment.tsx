@@ -1,5 +1,6 @@
 import React from "react";
 export const state = {
+  shareId: "",
   created: [] as any[],
   uploaded: [] as any[],
   attempts: [] as string[],
@@ -7,7 +8,7 @@ export const state = {
   failName: "",
   failed: false,
 };
-export const device = { id: "test-frame", kind: "epd7" };
+export const device = { id: "test-frame", kind: "epd7", meta: { orientation: "landscape" } };
 export const useActiveUserDevice = () => ({ data: device });
 export const useDebug = () => false;
 export const useParams = () => ({
@@ -24,7 +25,7 @@ export const useHistory = () => ({
 });
 export const useLocation = () => ({ search: "" });
 export default function useQs() {
-  return {};
+  return state.shareId ? { shareTargetId: state.shareId } : {};
 }
 export const useTranslation = () => ({ t: (s: string) => s });
 export const Trans = ({ children }: any) => children;
@@ -33,6 +34,7 @@ const mutation = (run: (request: any) => any) => (request: any) => ({
   unwrap: async () => run(request),
 });
 export const papersApi = {
+  useGetAllPapersQuery: () => ({ currentData: [] }),
   useCreateSinglePapersMutation: () => [
     mutation(({ values }) => {
       const paper = { id: `paper-${state.created.length + 1}`, ...values };

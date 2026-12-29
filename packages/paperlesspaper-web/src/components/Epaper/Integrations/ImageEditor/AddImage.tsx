@@ -1,3 +1,4 @@
+import { isPhotoCandidate, photoImportError } from "helpers/photoFile";
 import { faImage } from "@fortawesome/pro-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import React from "react";
@@ -21,17 +22,9 @@ export default function AddImage() {
     const file = e.target?.files?.[0];
     if (!file) return;
 
-    const isImage = file.type && file.type.startsWith("image/"); /* ||
-      (file.name && /\.((a?png|gif|bmp|webp|jpe?g|svg))$/i.test(file.name)) */
-
-    if (!isImage) {
-      window.alert(
-        t(
-          "imageOnly",
-          "Only image files are supported. Please select an image instead.",
-        ),
-      );
-      if (e.target) e.target.value = "";
+    if (!isPhotoCandidate(file.type)) {
+      window.alert(t(photoImportError));
+      e.target.value = "";
       return;
     }
 
@@ -42,7 +35,7 @@ export default function AddImage() {
       await imageEditorTools.importPhoto(file);
     } catch (error) {
       console.error("Could not import photo", error);
-      window.alert(t("Loading failed"));
+      window.alert(t(photoImportError));
     }
   };
 

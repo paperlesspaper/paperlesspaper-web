@@ -11,10 +11,6 @@ import styles from "./editor.module.scss";
 import { renderImageCanvas, exportImage } from "./exportImage";
 import useQs from "helpers/useQs";
 import {
-  getShareTargetImageDataUrl,
-  getShareTargetPayload,
-} from "helpers/shareTarget";
-import {
   DEFAULT_PREVIEW_DITHERING_SETTINGS,
   DITHERING_SETTINGS_META_KEY,
   restorePreviewDitheringSettings,
@@ -124,29 +120,6 @@ const ImageEditor = React.forwardRef<
   ref
 ) {
   const { shareTargetId } = useQs();
-  const [sharedImage, setSharedImage] = React.useState<string>();
-
-  React.useEffect(() => {
-    let isMounted = true;
-    const payload = image ? null : getShareTargetPayload(shareTargetId);
-    const firstImage = payload?.images?.[0];
-
-    if (!firstImage) {
-      setSharedImage(undefined);
-      return;
-    }
-
-    void getShareTargetImageDataUrl(firstImage).then((imageUrl) => {
-      if (isMounted) {
-        setSharedImage(imageUrl);
-      }
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [shareTargetId, image]);
-
   const fabricRef = React.useRef(null);
 
   const canvasRef = React.useRef(null);
@@ -185,14 +158,20 @@ const ImageEditor = React.forwardRef<
     });
   };
 
-  const [sourceLoaded, setSourceLoaded] = React.useState(
-    !image && !initialState
-  );
+  // A share is a required source even while the native file is still in flight.
+  // Batch editors already have an explicit image and must ignore the route's share.
+  const shareId =
+    !image && !initialState && store.urlId === "new" && typeof shareTargetId === "string"
+      ? shareTargetId
+      : undefined;
+  const requiredSource = initialState || image || shareId;
+  const [readySource, setReadySource] = React.useState<typeof requiredSource>();
+  const sourceLoaded = !requiredSource || readySource === requiredSource;
   const [sourceError, setSourceError] = React.useState<Error>();
   const handleSourceReady = React.useCallback((error?: Error) => {
     setSourceError(error);
-    setSourceLoaded(!error);
-  }, []);
+    setReadySource(error ? undefined : requiredSource);
+  }, [requiredSource]);
   const previewDitheringSettingsOwnerRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -253,13 +232,14 @@ const ImageEditor = React.forwardRef<
     )
       return null;
     const fabricCanvas = fabricRef.current;
-    if (fabricCanvas) {
-      fabricCanvas.discardActiveObject();
-      if (typeof fabricCanvas.requestRenderAll === "function") {
-        fabricCanvas.requestRenderAll();
-      } else {
-        fabricCanvas.renderAll();
-      }
+    if (!fabricCanvas || (store.urlId === "new" && !fabricCanvas.getObjects().length)) {
+      return null;
+    }
+    fabricCanvas.discardActiveObject();
+    if (typeof fabricCanvas.requestRenderAll === "function") {
+      fabricCanvas.requestRenderAll();
+    } else {
+      fabricCanvas.renderAll();
     }
 
     if (!renderCanvasRef.current || !previewCanvasRef.current) {
@@ -278,6 +258,7 @@ const ImageEditor = React.forwardRef<
       const totalRenderExportPreviewStartedAt = getEditorPerformanceNow();
       let stepStartedAt = getEditorPerformanceNow();
       const continuePreviewDebugInfo = await imageEditorTools.generatePreview();
+      if (!continuePreviewDebugInfo) return null;
       recordContinueTiming("continueGeneratePreview", stepStartedAt);
 
       stepStartedAt = getEditorPerformanceNow();
@@ -306,6 +287,9 @@ const ImageEditor = React.forwardRef<
     };
 
     const rendered = await renderExportPreview();
+    if (!rendered?.blob?.size || !rendered.blobOriginal?.size || fabricCanvas !== fabricRef.current) {
+      return null;
+    }
 
     const continuePreviewDebugInfo = rendered.debugInfo
       ? {
@@ -322,14 +306,7 @@ const ImageEditor = React.forwardRef<
       setPreviewDebugInfo(continuePreviewDebugInfo);
     }
 
-    const savedCanvas = fabricRef.current.toObject();
-
-    console.log("Exporting image data with canvas objects:", savedCanvas);
-    if (!rendered.blob || !rendered.blobOriginal) {
-      return null;
-    }
-
-    const dataEditable = JSON.stringify(savedCanvas);
+    const dataEditable = JSON.stringify(fabricCanvas.toObject());
 
     store.form.setValue("dataDirect", rendered.blob);
     store.form.setValue("dataOriginal", rendered.blobOriginal);
@@ -445,7 +422,7 @@ const ImageEditor = React.forwardRef<
           store.isInitializingOrientation || (imageEditorTools.isLoadingImageData && !imageEditorTools.orientationPrompt)
         }
         primaryButtonDisabled={
-          store.isInitializingOrientation || Boolean(imageEditorTools.imageLoadError || imageEditorTools.orientationPrompt)
+          store.isInitializingOrientation || !sourceLoaded || Boolean(imageEditorTools.imageLoadError || imageEditorTools.orientationPrompt)
         }
         setIsLoadingImageData={imageEditorTools.setIsLoadingImageData}
         onRequestCloseOverride={onRequestCloseOverride}
@@ -458,7 +435,9 @@ const ImageEditor = React.forwardRef<
       >
         {!store.isInitializingOrientation && (
           <Editor
-            image={image || sharedImage}
+            key={shareId}
+            shareId={shareId}
+            image={image}
             initialState={initialState}
             onSourceReady={handleSourceReady}
           />

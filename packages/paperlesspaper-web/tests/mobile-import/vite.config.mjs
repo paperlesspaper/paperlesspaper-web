@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: {
     alias: [
       ...[
+        "helpers/useAccount",
         "helpers/useUsers",
         "helpers/useCurrentUser",
         "helpers/useQs",

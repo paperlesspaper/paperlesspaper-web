@@ -1,3 +1,4 @@
+import { isPhotoCandidate } from "./photoFile";
 import { Capacitor } from "@capacitor/core";
 import type {
   ShareReceivedEvent,
@@ -21,15 +22,15 @@ export type StoredShareTargetPayload = {
 };
 
 const isImageSharedFile = (file: SharedFile) =>
-  Boolean(file?.uri) && file.mimeType?.toLowerCase().startsWith("image/");
+  Boolean(file?.uri) && isPhotoCandidate(file.mimeType);
 
 export const storeShareTargetPayload = (
-  event: ShareReceivedEvent,
+  event: ShareReceivedEvent
 ): StoredShareTargetPayload | null => {
   const images = (event.files || []).filter(isImageSharedFile).map((file) => ({
     uri: file.uri,
     name: file.name || "shared-image",
-    mimeType: file.mimeType || "image/png",
+    mimeType: file.mimeType || "application/octet-stream",
   }));
 
   if (images.length === 0) return null;
@@ -44,20 +45,20 @@ export const storeShareTargetPayload = (
 
   sessionStorage.setItem(
     `${SHARE_TARGET_STORAGE_PREFIX}${payload.id}`,
-    JSON.stringify(payload),
+    JSON.stringify(payload)
   );
 
   return payload;
 };
 
 export const getShareTargetPayload = (
-  id?: string | string[] | null,
+  id?: string | string[] | null
 ): StoredShareTargetPayload | null => {
   const shareTargetId = Array.isArray(id) ? id[0] : id;
   if (!shareTargetId) return null;
 
   const rawPayload = sessionStorage.getItem(
-    `${SHARE_TARGET_STORAGE_PREFIX}${shareTargetId}`,
+    `${SHARE_TARGET_STORAGE_PREFIX}${shareTargetId}`
   );
   if (!rawPayload) return null;
 
@@ -69,50 +70,24 @@ export const getShareTargetPayload = (
   }
 };
 
-export const getShareTargetImageUrl = (image: StoredShareTargetImage) => {
-  if (
-    image.uri.startsWith("data:") ||
-    image.uri.startsWith("blob:") ||
-    image.uri.startsWith("http://") ||
-    image.uri.startsWith("https://")
-  ) {
-    return image.uri;
+export const getSharedPhoto = async (
+  image: StoredShareTargetImage
+): Promise<File> => {
+  // A share carries a local attachment. Never follow a shared web link as a file.
+  const { uri } = image;
+  if (!/^(?:file:\/\/|content:\/\/|\/(?!\/)|data:|blob:)/i.test(uri)) {
+    throw new Error("Missing local photo");
   }
-
-  return Capacitor.convertFileSrc(image.uri);
-};
-
-const readBlobAsDataUrl = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onerror = () => reject(new Error("Failed to read shared image."));
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Unexpected shared image data."));
-        return;
-      }
-
-      resolve(reader.result);
-    };
-
-    reader.readAsDataURL(blob);
-  });
-
-export const getShareTargetImageDataUrl = async (
-  image: StoredShareTargetImage,
-) => {
-  const imageUrl = getShareTargetImageUrl(image);
-
-  if (imageUrl.startsWith("data:")) return imageUrl;
-
+  const url = /^(data|blob):/i.test(uri) ? uri : Capacitor.convertFileSrc(uri);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
-    const response = await fetch(imageUrl);
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error("Could not read the shared photo");
     const blob = await response.blob();
-
-    return readBlobAsDataUrl(blob);
-  } catch (error) {
-    console.error("Failed to load shared image as data URL", error);
-    return imageUrl;
+    if (!blob.size) throw new Error("Empty shared photo");
+    return new File([blob], image.name, { type: blob.type || image.mimeType });
+  } finally {
+    clearTimeout(timeout);
   }
 };

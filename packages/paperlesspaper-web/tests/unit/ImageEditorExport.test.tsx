@@ -10,16 +10,15 @@ const mocks = vi.hoisted(() => ({
   previewBlob: null as Blob | null,
   generatePreview: vi.fn(),
   editorMount: vi.fn(),
+  editor: null as any,
+  shareTargetId: undefined as string | undefined,
 }));
 vi.mock("react-i18next", () => ({ Trans: ({ children }: any) => children }));
-vi.mock("helpers/useQs", () => ({ default: () => ({}) }));
-vi.mock("helpers/shareTarget", () => ({
-  getShareTargetPayload: () => null,
-  getShareTargetImageDataUrl: vi.fn(),
-}));
+vi.mock("helpers/useQs", () => ({ default: () => ({ shareTargetId: mocks.shareTargetId }) }));
 vi.mock("../../src/components/Epaper/Integrations/IntegrationModal", () => ({ default: ({ children }: any) => children }));
 vi.mock("../../src/components/Epaper/Integrations/ImageEditor/ImageEditorElements", () => ({ default: () => null }));
-vi.mock("../../src/components/Epaper/Integrations/ImageEditor/Editor", () => ({ default: () => {
+vi.mock("../../src/components/Epaper/Integrations/ImageEditor/Editor", () => ({ default: (props: any) => {
+  mocks.editor = props;
   React.useEffect(() => { mocks.editorMount(mocks.store.size); }, []);
   return null;
 } }));
@@ -39,11 +38,14 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
+  mocks.shareTargetId = undefined;
   mocks.deviceBlob = new Blob(["native panel colors"], { type: "image/png" });
   mocks.previewBlob = new Blob(["already reduced preview colors"], { type: "image/png" });
+  mocks.generatePreview.mockResolvedValue({});
   mocks.canvas = {
+    getObjects: () => [{ type: "image" }],
     discardActiveObject: vi.fn(), requestRenderAll: vi.fn(),
-    toObject: () => ({ objects: [] }),
+    toObject: () => ({ objects: mocks.canvas.getObjects() }),
     width: 800, height: 480, viewportTransform: [1, 0, 0, 1, 0, 0],
     enableRetinaScaling: false, skipControlsDrawing: false,
     calcViewportBoundaries: vi.fn(),
@@ -93,4 +95,47 @@ it("mounts the canvas only after orientation is initialized and blocks premature
   await act(async () => root.render(<ImageEditor ref={ref} onSourceReady={ready} />));
   expect(mocks.editorMount).toHaveBeenCalledExactlyOnceWith({ width: 800, height: 480 });
   expect(ready).toHaveBeenCalledOnce();
+});
+
+it("waits for the actual shared photo, blocks a failure and allows a successful retry", async () => {
+  const ref = React.createRef<ImageEditorHandle>();
+  mocks.shareTargetId = "first";
+  await act(async () => root.render(<ImageEditor ref={ref} />));
+  expect(mocks.editor.shareId).toBe("first");
+  expect(await ref.current!.exportImageData()).toBeNull();
+  await act(async () => mocks.editor.onSourceReady(new Error("unreadable")));
+  expect(await ref.current!.exportImageData()).toBeNull();
+  expect(mocks.generatePreview).not.toHaveBeenCalled();
+  await act(async () => mocks.editor.onSourceReady());
+  await act(async () => {
+    expect(await ref.current!.exportImageData()).not.toBeNull();
+  });
+  mocks.shareTargetId = "second";
+  await act(async () => root.render(<ImageEditor ref={ref} />));
+  expect(await ref.current!.exportImageData()).toBeNull();
+});
+
+it("does not re-import the first shared file in a batch editor", async () => {
+  mocks.shareTargetId = "batch";
+  await act(async () => root.render(<ImageEditor image="second.jpg" />));
+  expect(mocks.editor.shareId).toBeUndefined();
+  expect(mocks.editor.image).toBe("second.jpg");
+});
+
+it("cannot save a new empty canvas after a failed file selection", async () => {
+  mocks.canvas.getObjects = () => [];
+  const ref = React.createRef<ImageEditorHandle>();
+  await act(async () => root.render(<ImageEditor ref={ref} />));
+  expect(await ref.current!.exportImageData()).toBeNull();
+  expect(mocks.store.form.setValue).not.toHaveBeenCalled();
+});
+
+it("cannot use stale panel data when rendering fails or produces an empty blob", async () => {
+  const ref = React.createRef<ImageEditorHandle>();
+  await act(async () => root.render(<ImageEditor ref={ref} />));
+  mocks.generatePreview.mockResolvedValueOnce(undefined);
+  expect(await ref.current!.exportImageData()).toBeNull();
+  mocks.deviceBlob = new Blob([]);
+  expect(await ref.current!.exportImageData()).toBeNull();
+  expect(mocks.store.form.setValue).not.toHaveBeenCalled();
 });
