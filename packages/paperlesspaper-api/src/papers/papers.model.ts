@@ -9,6 +9,8 @@ const papersSchema: Schema = new mongoose.Schema(
     deviceId: { type: mongoose.Schema.Types.ObjectId },
     kind: { type: String },
     meta: { type: Object },
+    // Per-frame shuffle history is server-owned and must survive editor meta saves.
+    shuffleByDevice: { type: mongoose.Schema.Types.Mixed, private: true },
     organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization" },
     draft: { type: Boolean, default: false },
     imageUpdatedAt: { type: Date },

@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ShuffleState } from "../../src/papers/slideshowShuffle";
 
 type FakePaper = {
   _id: string;
@@ -7,6 +8,7 @@ type FakePaper = {
   deviceId?: string;
   kind: string;
   meta?: Record<string, any>;
+  shuffleByDevice?: Record<string, ShuffleState>;
   organization?: string;
   save: ReturnType<typeof vi.fn>;
 };
@@ -195,6 +197,9 @@ describe("slides service", () => {
       }
       for (const [key, value] of Object.entries(update.$set || {})) {
         if (key.startsWith("meta.")) paper.meta = { ...paper.meta, [key.slice(5)]: value };
+        if (key.startsWith("shuffleByDevice.")) {
+          (paper.shuffleByDevice ??= {})[key.split(".")[1]] = value as ShuffleState;
+        }
       }
       for (const key of Object.keys(update.$unset || {})) {
         if (key.startsWith("meta.")) delete paper.meta?.[key.slice(5)];
@@ -911,6 +916,146 @@ describe("slides service", () => {
     await service.updateNextSlide(slideshow, device);
     await service.updateNextSlide(slideshow, device);
     expect(uploadSingleImageMock.mock.calls.map(([args]) => args.triggerMetadata.sourcePaperId)).toEqual(["slide-2", "slide-3", "slide-4", "slide-2"]);
+  });
+
+  describe("shuffle without replacement", () => {
+    const frame = { _id: "frame-a", deviceId: "DEVICE-A", kind: "epd7" };
+    const uploadedIds = () =>
+      uploadSingleImageMock.mock.calls.map(([args]) => args.triggerMetadata.sourcePaperId);
+
+    const makeShow = async (count: number) => {
+      const service = (await import("../../src/papers/papers.service")).default;
+      const ids = Array.from({ length: count }, (_, i) => `photo-${i}`);
+      for (const _id of ids) {
+        createPaper({ _id, kind: "image", organization: "org-1", meta: {} });
+      }
+      s3SendMock.mockImplementation(async () => ({
+        Body: Readable.from([Buffer.from("photo")]),
+      }));
+      prepareStoredImageMock.mockResolvedValue({
+        buffer: Buffer.from("photo"),
+      });
+      const show = createPaper({
+        _id: "show",
+        kind: "slides",
+        organization: "org-1",
+        meta: {
+          order: "random",
+          selectedPapers: Object.fromEntries(ids.map((id) => [id, true])),
+        },
+      });
+      const advance = (device = frame, trigger = "cronjob-slideshow") =>
+        service.updateNextSlide(show, device, trigger);
+      return { ids, show, advance };
+    };
+
+    it("uploads each of 43 photos once per round, including across manual and scheduled changes", async () => {
+      const { ids, advance } = await makeShow(43);
+      // Always taking the same available slot would repeat two photos with replacement.
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      for (let i = 0; i < 3 * ids.length; i++) {
+        await advance(frame, i ? "cronjob-slideshow" : "papers-api-slideshow");
+      }
+      const uploads = uploadedIds();
+      expect(uploads).toHaveLength(3 * ids.length);
+      for (let i = 0; i < uploads.length; i += ids.length) {
+        expect(new Set(uploads.slice(i, i + ids.length))).toEqual(new Set(ids));
+      }
+    });
+
+    it("excludes the last photo only for the first draw of the new round", async () => {
+      const { advance } = await makeShow(3);
+      const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+      for (let i = 0; i < 3; i++) await advance();
+      random.mockReturnValue(0);
+      for (let i = 0; i < 3; i++) await advance();
+      expect(uploadedIds()).toEqual([
+        "photo-2",
+        "photo-1",
+        "photo-0",
+        "photo-1",
+        "photo-0",
+        "photo-2",
+      ]);
+    });
+
+    it("keeps independent rounds for two frames showing the same slideshow", async () => {
+      const { ids, advance } = await makeShow(4);
+      const other = { ...frame, _id: "frame-b", deviceId: "DEVICE-B" };
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      for (let i = 0; i < ids.length; i++) {
+        await advance();
+        await advance(other);
+      }
+      for (const device of [frame, other]) {
+        const photos = uploadSingleImageMock.mock.calls
+          .filter(([args]) => args.deviceName === device.deviceId)
+          .map(([args]) => args.triggerMetadata.sourcePaperId);
+        expect(new Set(photos)).toEqual(new Set(ids));
+      }
+    });
+
+    it("includes new selections and skips removed or missing photos without restarting", async () => {
+      const { show, advance } = await makeShow(5);
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      await advance();
+      await advance();
+      fakePapers.delete("photo-2");
+      createPaper({
+        _id: "new",
+        kind: "image",
+        organization: "org-1",
+        meta: {},
+      });
+      show.meta!.selectedPapers = {
+        "photo-1": true,
+        "photo-0": true,
+        "photo-2": true,
+        "photo-3": false,
+        "photo-4": true,
+        new: true,
+      };
+      await advance();
+      await advance();
+      expect(uploadedIds()).toEqual(["photo-0", "photo-1", "photo-4", "new"]);
+    });
+
+    it("retries the last remaining photo after an upload error", async () => {
+      const { show, advance } = await makeShow(3);
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      await advance();
+      await advance();
+      uploadSingleImageMock.mockRejectedValueOnce(new Error("offline"));
+      await expect(advance()).rejects.toThrow("offline");
+      expect(show.meta?.lastSelectedPaperId).toBe("photo-1");
+      await advance();
+      expect(uploadedIds()).toEqual(["photo-0", "photo-1", "photo-2", "photo-2"]);
+    });
+
+    it("does not stall on a broken last photo and retries it in the next round", async () => {
+      const { show, advance } = await makeShow(3);
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      await advance();
+      await advance();
+      for (let i = 0; i < 3; i++) {
+        uploadSingleImageMock.mockRejectedValueOnce(new Error("broken"));
+        await expect(advance()).rejects.toThrow("broken");
+        expect(show.meta?.lastSelectedPaperId).toBe("photo-1");
+      }
+      const nextRound = [];
+      for (let i = 0; i < 3; i++) {
+        nextRound.push((await advance())?.selectedRandom.key);
+      }
+      expect(nextRound).toEqual(["photo-0", "photo-1", "photo-2"]);
+    });
+
+    it("still works with a single selected photo", async () => {
+      const { show, advance } = await makeShow(1);
+      await advance();
+      await advance();
+      expect(uploadSingleImageMock).toHaveBeenCalledTimes(2);
+      expect(show.meta?.lastSelectedPaperId).toBe("photo-0");
+    });
   });
 
   it.each(["deselected", "deleted"])("does not repeat a random slide after an earlier slide is %s", async (change) => {
