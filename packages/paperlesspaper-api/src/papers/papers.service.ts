@@ -1,4 +1,5 @@
 import { LAYOUT_RENDER_URL, resolveLayoutPayload } from "./layout.service";
+import { drawRandomSlide, type ShuffleState } from "./slideshowShuffle";
 import { withDeadline, NETWORK_TIMEOUT_MS } from "../utils/withDeadline";
 import { addAbortSignal, type Readable } from "node:stream";
 import { normalizeTimestamp as getTimestamp } from "../utils/normalizeTimestamp";
@@ -260,7 +261,11 @@ const createPaper = async (body: Record<string, any>): Promise<Paper> => {
     deviceId: body.deviceId,
   });
 
-  const result = await Paper.create({ ...body, meta: sanitizedMeta });
+  const result = await Paper.create({
+    ...body,
+    meta: sanitizedMeta,
+    shuffleByDevice: undefined,
+  });
   await syncDevicePaperRelation({
     deviceId: result.deviceId,
     paperId: result._id,
@@ -349,6 +354,7 @@ const updateById = async (
   const paper = await getById(paperId);
   // Remove client-controlled organization; organization is derived from device.
   delete updateBody.organization;
+  delete updateBody.shuffleByDevice;
 
   if (!paper) {
     throw new ApiError(httpStatus.NOT_FOUND, "Paper not found");
@@ -376,6 +382,12 @@ const updateById = async (
   });
 
   updateBody.meta = targetMeta;
+  if (
+    paper.shuffleByDevice &&
+    (targetMeta?.order !== "random" || (updateBody.kind ?? paper.kind) !== "slides")
+  ) {
+    paper.shuffleByDevice = undefined;
+  }
 
   updateBody.updatedAt = Date.now();
   Object.assign(paper, updateBody);
@@ -1367,7 +1379,7 @@ const updateNextSlide = async (
 
   // Rotation is a progress update, not a user selection. Never invoke the
   // general updateById path here: it can activate this paper on another frame.
-  const progressFilter = {
+  const progressFilter: Record<string, unknown> = {
     _id: paper._id,
     organization: paper.organization,
     kind: "slides",
@@ -1392,8 +1404,11 @@ const updateNextSlide = async (
     .map(([key, value]) => ({ key, value }))
     .filter((paper) => paper.value === true);
 
+  const existingIds = new Set(
+    allPapersFromDevice.results.map((paper) => String(paper._id)),
+  );
   const selectedPapersArrayOnlyExisting = selectedPapersArray.filter((paper) =>
-    allPapersFromDevice.results.find((p) => p._id == paper.key),
+    existingIds.has(paper.key),
   );
 
   // console.log('selectedPapersArrayOnlyExisting', selectedPapersArrayOnlyExisting);
@@ -1405,31 +1420,29 @@ const updateNextSlide = async (
 
   let selectedSlide;
   let nextSlideIndex: number;
+  const shuffleProgress: Record<string, ShuffleState> = {};
+  let shuffleRetry: Record<string, ShuffleState> | undefined;
   if (paper.meta.order === "random") {
-    const selectedSlidesCount = selectedPapersArrayOnlyExisting.length;
-    const legacyLastSelectedSlide =
-      Number.isInteger(paper.meta.currentSlide) &&
-      paper.meta.currentSlide >= 0 &&
-      paper.meta.currentSlide < selectedSlidesCount
-        ? paper.meta.currentSlide
-        : null;
-    const lastSelectedPaperId =
+    const frameId = device._id ?? device.id ?? device.deviceId;
+    const path = `shuffleByDevice.${frameId}`;
+    const state = paper.shuffleByDevice?.[frameId];
+    const legacyLastId =
       paper.meta.lastSelectedPaperId ||
-      (legacyLastSelectedSlide !== null
-        ? selectedPapersArrayOnlyExisting[legacyLastSelectedSlide].key
-        : null);
-    const randomCandidates =
-      selectedSlidesCount > 1 && lastSelectedPaperId !== null
-        ? selectedPapersArrayOnlyExisting.filter(
-            (slide) => slide.key !== lastSelectedPaperId,
-          )
-        : selectedPapersArrayOnlyExisting;
-
-    selectedSlide =
-      randomCandidates[Math.floor(Math.random() * randomCandidates.length)];
-    nextSlideIndex = selectedPapersArrayOnlyExisting.findIndex(
-      (slide) => slide.key === selectedSlide?.key,
+      (Number.isInteger(paper.meta.currentSlide)
+        ? selectedPapersArrayOnlyExisting[paper.meta.currentSlide]?.key
+        : undefined);
+    const { slide, next, retry } = drawRandomSlide(
+      selectedPapersArrayOnlyExisting,
+      state,
+      legacyLastId,
+      MAX_SLIDESHOW_ATTEMPTS,
     );
+    // Fence stale progress for this frame without blocking other frames.
+    progressFilter[path] = state ?? { $exists: false };
+    shuffleProgress[path] = next;
+    if (retry) shuffleRetry = { [path]: retry };
+    selectedSlide = slide;
+    nextSlideIndex = selectedPapersArrayOnlyExisting.indexOf(slide);
     result.selectedRandom = selectedSlide;
   } else {
     const selectedSlidesCount = selectedPapersArrayOnlyExisting.length;
@@ -1523,6 +1536,7 @@ const updateNextSlide = async (
     // another upload; if all candidates fail, keep the previous position.
     await persistProgress({
       $set: {
+        ...shuffleProgress,
         "meta.currentSlide": nextSlideIndex,
         "meta.lastSelectedPaperId": candidate.key,
         updatedAt: new Date(),
@@ -1532,7 +1546,9 @@ const updateNextSlide = async (
     result.updateById = await getById(paper._id);
     return result;
   }
-  if (
+  if (shuffleRetry) {
+    await persistProgress({ $set: shuffleRetry });
+  } else if (
     paper.meta.order !== "random" &&
     candidates.length < selectedPapersArrayOnlyExisting.length
   ) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { setupIntegrationTest } from "./testUtils";
 
@@ -7,6 +7,64 @@ const { getApp, getApiKey, getSeedData, recordResponse } =
   setupIntegrationTest("papers");
 
 describe("Papers API", () => {
+  it("resumes a frame's shuffle after reloading and saving stale editor settings", async () => {
+    const { default: Paper } = await import("../../src/papers/papers.model");
+    const { default: service } =
+      await import("../../src/papers/papers.service");
+    const { default: iot } =
+      await import("../../src/iotdevice/iotdevice.service");
+    const { organizationId, deviceObjectId, deviceId } = getSeedData()!;
+    const owner = { organization: organizationId, deviceId: deviceObjectId };
+    const sources = await Paper.create(
+      Array.from({ length: 3 }, () => ({
+        ...owner,
+        kind: "calendar",
+        meta: { orientation: "portrait" },
+      })),
+    );
+    const ids = sources.map((source) => source.id);
+    const settings = {
+      ...owner,
+      kind: "slides",
+      meta: {
+        order: "random",
+        selectedPapers: Object.fromEntries(ids.map((id) => [id, true])),
+      },
+    };
+    const slideshow = await Paper.create(settings);
+    const frame = { _id: deviceObjectId, deviceId, kind: "epd7" };
+    const advance = async () => {
+      const loaded = await Paper.findById(slideshow.id);
+      return (await service.updateNextSlide(loaded, frame))?.selectedRandom.key;
+    };
+    try {
+      const upload = vi
+        .spyOn(iot, "uploadSingleImage")
+        .mockResolvedValue({ skippedUpload: false });
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      expect(await advance()).toBe(ids[0]);
+      expect(await advance()).toBe(ids[1]);
+      const response = await request(getApp())
+        .post(`${baseUrl}/${slideshow.id}`)
+        .set("x-api-key", getApiKey())
+        .send({ ...settings, name: "Renamed" })
+        .expect(200);
+      expect(response.body).not.toHaveProperty("shuffleByDevice");
+      upload.mockRejectedValueOnce(new Error("offline"));
+      await expect(advance()).rejects.toThrow("offline");
+      expect(await advance()).toBe(ids[2]);
+      expect(await advance()).toBe(ids[0]);
+      await service.updateById(slideshow._id, {
+        meta: { ...settings.meta, order: "default" },
+      });
+      expect(
+        (await Paper.findById(slideshow.id))!.shuffleByDevice,
+      ).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("removes a deleted image from every slideshow while preserving slide order", async () => {
     const { default: Paper } = await import("../../src/papers/papers.model");
     const { organizationId, deviceObjectId, paperId } = getSeedData()!;

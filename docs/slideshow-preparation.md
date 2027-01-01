@@ -25,6 +25,28 @@ target day. Quote and Language Learning use UTC, as does the local wisdom
 rotation. Weather keeps the actual observation time. For a coordinated rollout,
 deploy the integrations and legacy calendar before enabling the API change.
 
+## Random order
+
+For `meta.order: "random"`, the API draws uniformly from the selected sources
+that have not yet appeared in the current round. After all available sources
+have been used, the next draw starts a fresh round and excludes the previous
+source if there is an alternative. The unit is a source ID, so two separate
+uploads of the same photo can still look identical.
+
+Each frame has its own round in the slideshow's private `shuffleByDevice`
+field. Manual and scheduled changes share that progress. Adding a source
+makes it eligible immediately. Removing a source or reordering the list does
+not reset the other entries. Switching out of random mode clears the rounds.
+Existing slideshows start a fresh round, using the previous selection to
+avoid an immediate repeat.
+
+An upload error leaves the source unplayed. If every remaining source fails
+three times without a successful upload, the next attempt can start a fresh
+round with a different previously successful source. Failed sources are
+eligible again in the new round. Progress tracks successful preparation,
+including intentional identical-image skips. It cannot confirm what appeared
+on the physical display.
+
 ## Outstanding slideshow cycle
 
 The persistent tracking of future cycles below applies only to slideshows.

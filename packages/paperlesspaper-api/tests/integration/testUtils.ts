@@ -109,6 +109,12 @@ const auth0ServiceMock = vi.hoisted(() => {
   };
 });
 
+// The shared API's authentication middleware imports this service directly.
+vi.mock("@internetderdinge/api/dist/src/accounts/auth0.service.js", () => ({
+  ...auth0ServiceMock,
+  default: auth0ServiceMock,
+}));
+
 const accountsServiceMock = vi.hoisted(() => ({
   getAccountById: async (id: string) => auth0ServiceMock.getUserById(id),
   mfaEnroll: async () => ({ data: { ticket: "mock-ticket" } }),
@@ -152,6 +158,11 @@ vi.mock("@internetderdinge/api", async () => {
   return {
     ...actual,
     accountsService: accountsServiceMock,
+    // Creating the seed paper also looks up frame status through devicesService.
+    devicesService: {
+      ...actual.devicesService,
+      populateDeviceStatus: iotDeviceMock.getDeviceStatus,
+    },
     iotDevicesService: iotDeviceMock,
     sendEmail: async () => undefined,
   };
