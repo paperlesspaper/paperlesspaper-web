@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import * as fabric from "fabric";
-import { resizeImageForOrientation } from "./imageOrientation";
+import {
+  drawDitheredImage,
+  resizeImageForOrientation,
+} from "./imageOrientation";
 
 import {
   clampQrPixelSize,
@@ -795,39 +798,12 @@ export default function imageEditorTools({
     if (!renderCtx) return;
 
     stepStartedAt = getPreviewPerformanceNow();
-    if (store.size.name === "portrait") {
-      renderCtx.translate(store.size.height / 2, store.size.width / 2);
-      renderCtx.rotate(90 * (Math.PI / 180));
-
-      renderCtx.drawImage(
-        previewCanvasRef.current,
-        -previewCanvasRef.current.width / 2,
-        -previewCanvasRef.current.height / 2,
-        previewCanvasRef.current.width,
-        previewCanvasRef.current.height,
-      );
-
-      renderCtx.rotate(-90 * (Math.PI / 180));
-      renderCtx.translate(-store.size.height / 2, -store.size.width / 2);
-    } else {
-      renderCtx.translate(store.size.width / 2, store.size.height / 2);
-
-      // OpenPaper13 landscape already matches the physical orientation.
-      const rotationAngleLandscape =
-        store.selectedFrameKind === "openpaper13" ? 0 : 180;
-      renderCtx.rotate(rotationAngleLandscape * (Math.PI / 180));
-
-      renderCtx.drawImage(
-        previewCanvasRef.current,
-        -previewCanvasRef.current.width / 2,
-        -previewCanvasRef.current.height / 2,
-        previewCanvasRef.current.width,
-        previewCanvasRef.current.height,
-      );
-
-      renderCtx.rotate(-rotationAngleLandscape * (Math.PI / 180));
-      renderCtx.translate(-store.size.width / 2, -store.size.height / 2);
-    }
+    drawDitheredImage(
+      renderCtx,
+      previewCanvasRef.current,
+      store.size.name,
+      store.selectedFrameKind,
+    );
     recordPreviewTiming(timings, "renderOutputCanvas", stepStartedAt);
 
     stepStartedAt = getPreviewPerformanceNow();
