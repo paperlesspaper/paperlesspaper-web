@@ -134,6 +134,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
+    "@napi-rs/canvas": "^0.1.80",
     "@playwright/test": "^1.60.0",
     "@typescript-eslint/eslint-plugin": "^8.55.0",
     "@typescript-eslint/parser": "^8.55.0",

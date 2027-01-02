@@ -29,3 +29,28 @@ export function resizeImageForOrientation(
   );
   image.setCoords();
 }
+
+export function drawDitheredImage(
+  renderCtx: CanvasRenderingContext2D,
+  preview: HTMLCanvasElement,
+  orientation: "portrait" | "landscape",
+  frameKind: string | null,
+) {
+  // Firefox can blend adjacent palette colors on a floating-point rotation.
+  // replaceColors needs exact RGB values, so only move whole pixels here.
+  renderCtx.save();
+  try {
+    renderCtx.imageSmoothingEnabled = false;
+    if (orientation === "portrait") {
+      renderCtx.setTransform(0, 1, -1, 0, preview.height, 0);
+    } else if (frameKind === "openpaper13") {
+      // OpenPaper 13 is already mounted in landscape orientation.
+      renderCtx.resetTransform();
+    } else {
+      renderCtx.setTransform(-1, 0, 0, -1, preview.width, preview.height);
+    }
+    renderCtx.drawImage(preview, 0, 0);
+  } finally {
+    renderCtx.restore();
+  }
+}
